@@ -709,12 +709,21 @@ class WebSearchConnector(BaseConnector):
             else:
                 results = []
 
-                # Priority 1: Rotated Serper.dev Google Search key if configured.
+                # Priority 1: Rotated Serper.dev Google Search key if configured (STRICTLY BLOCKED in Zero Cloud-AI mode!).
                 # When Serper responds with HTTP 200 (even with 0 organic hits for an ultra-narrow query),
                 # skip SearXNG and ddgs completely so results stay clean and free of metasearch noise overload.
+                from app.core.key_pool import is_zero_cloud_ai_mode
+
                 serper_succeeded = False
+                zero_cloud_active = False
                 try:
-                    serper_key = int_store.acquire_key("serper") if int_store is not None else None
+                    if int_store is not None:
+                        zero_cloud_active = is_zero_cloud_ai_mode(int_store.get_local_config().active_mode)
+                    serper_key = (
+                        int_store.acquire_key("serper")
+                        if (int_store is not None and not zero_cloud_active)
+                        else None
+                    )
                 except Exception:
                     serper_key = None
                 if serper_key:

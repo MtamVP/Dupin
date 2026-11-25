@@ -29,10 +29,17 @@ class APIKeyCreate(BaseModel):
 class LocalHostConfig(BaseModel):
     """Persistent configuration for local-first AI & search hosts (Ollama, SearXNG)."""
 
-    active_mode: Literal["auto", "gemini_pool", "ollama_local", "openai_pool", "metasearch_only"] = "auto"
+    active_mode: Literal[
+        "auto", "gemini_pool", "ollama_local", "openai_pool", "metasearch_only", "local_only"
+    ] = "auto"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"
     searxng_url: str = ""
+
+
+def is_zero_cloud_ai_mode(active_mode: str) -> bool:
+    """Return True when Cloud AI / paid search APIs (Serper, Gemini, OpenAI) MUST be strictly blocked."""
+    return str(active_mode or "").strip().lower() in ("local_only", "ollama_local", "metasearch_only")
 
 
 def mask_secret(secret: str) -> str:

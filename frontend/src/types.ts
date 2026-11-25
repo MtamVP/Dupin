@@ -172,7 +172,7 @@ export interface APIKeyItem {
 }
 
 export interface LocalHostConfig {
-  active_mode: 'auto' | 'gemini_pool' | 'ollama_local' | 'openai_pool' | 'metasearch_only'
+  active_mode: 'auto' | 'gemini_pool' | 'ollama_local' | 'openai_pool' | 'metasearch_only' | 'local_only'
   ollama_base_url: string
   ollama_model: string
   searxng_url: string

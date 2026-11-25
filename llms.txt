@@ -1,4 +1,4 @@
-# Stalker++
+# Dupin
 
 > Local-First Multi-Agent OSINT & 8-Dimensional Entity Resolution Knowledge Graph Workbench. Built for human-AI co-investigation on publicly available information, featuring MCTS (UCB1) hypothesis search, Reflexion noise filtering, Bayesian Log-Odds belief updating, Stylometry, Adamic-Adar link prediction, and an MCP Server.
 
@@ -6,7 +6,7 @@
 - [AGENTS.md](AGENTS.md): Operating manual and guardrails for AI Agents (Antigravity, Claude Code, Codex, Cursor).
 - [SKILL.md](SKILL.md): Plug-and-play Agent Skill specification.
 - [catalog.json](catalog.json): Machine-readable catalog of all 5 Agents, 8 Feature Dimensions, Playbooks, MCP Tools, and API endpoints.
-- [llms-full.txt](llms-full.txt): Curated single-file technical reference of the entire Stalker++ architecture.
+- [llms-full.txt](llms-full.txt): Curated single-file technical reference of the entire Dupin architecture.
 
 ## Core Algorithms & Modules
 - [backend/app/core/schemas.py](backend/app/core/schemas.py): 8-Dimensional Feature Ontology (`FeatureCategory`, `FeatureClaim`, `Node`, `Edge`).

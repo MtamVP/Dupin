@@ -1,9 +1,9 @@
 ---
-name: stalker-pp-osint
+name: dupin-osint
 description: Local-first Multi-Agent OSINT, 8-Dimensional Entity Resolution, MCTS Hypothesis Search, Stylometry, and Adamic-Adar Knowledge Graph analysis. Use when investigating public digital footprints, synthesizing scattered public clues into an explainable graph, generating Vietnamese Boolean search dorks, or auditing entity timelines.
 ---
 
-# Stalker++ OSINT & Entity Resolution Skill
+# Dupin OSINT & Entity Resolution Skill
 
 Use this skill to collaborate with the human analyst on public Open Source Intelligence (OSINT) and Digital Footprint Self-Audit investigations.
 

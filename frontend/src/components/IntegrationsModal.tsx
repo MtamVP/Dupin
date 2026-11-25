@@ -391,9 +391,30 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                 >
                   <option value="auto">{t.modeAuto}</option>
                   <option value="gemini_pool">{t.modeGeminiPool}</option>
+                  <option value="local_only">
+                    {lang === 'vi'
+                      ? 'Zero Cloud-AI (Local Engine: Ollama + SearXNG)'
+                      : 'Zero Cloud-AI (Local Engine: Ollama + SearXNG)'}
+                  </option>
                   <option value="ollama_local">{t.modeOllamaLocal}</option>
                   <option value="metasearch_only">{t.modeMetasearchOnly}</option>
                 </select>
+                {(localCfg.active_mode === 'local_only' ||
+                  localCfg.active_mode === 'ollama_local' ||
+                  localCfg.active_mode === 'metasearch_only') && (
+                  <div
+                    className="mt-2 rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed"
+                    style={{
+                      background: 'var(--bg-sidebar)',
+                      borderColor: 'var(--border-strong)',
+                      color: 'var(--ink-secondary)',
+                    }}
+                  >
+                    {lang === 'vi'
+                      ? 'Zero Cloud-AI đang bật: Khóa 100% không gửi dữ liệu lên Cloud LLM (Gemini/OpenAI) hay Serper. Lưu ý minh bạch: truy vấn tìm kiếm công khai vẫn đi ra ngoài qua SearXNG cục bộ.'
+                      : 'Zero Cloud-AI active: 100% blocks outbound calls to Cloud LLMs (Gemini/OpenAI) and Serper. Transparency note: public search queries still leave your machine via local SearXNG.'}
+                  </div>
+                )}
               </div>
 
               <div>

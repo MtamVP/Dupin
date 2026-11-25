@@ -773,18 +773,20 @@ async def scan_roster_portal_page(
                     img_urls = cached_img_urls_all[:max_ocr_images]
 
             if img_urls:
-                from app.core.key_pool import IntegrationStore
+                from app.core.key_pool import IntegrationStore, is_zero_cloud_ai_mode
                 from app.core.llm_provider import GeminiProvider
 
                 int_store = IntegrationStore(db_path)
-                active_keys = [k for k in int_store.list_keys("gemini") if k.get("enabled")]
+                zero_cloud_mode = is_zero_cloud_ai_mode(int_store.get_local_config().active_mode)
                 pool_api_keys: list[str] = []
-                seen_k_ids: set[str] = set()
-                for _ in range(max(1, len(active_keys))):
-                    ko = int_store.acquire_key("gemini")
-                    if ko and ko["id"] not in seen_k_ids and ko.get("api_key"):
-                        seen_k_ids.add(ko["id"])
-                        pool_api_keys.append(ko["api_key"])
+                if not zero_cloud_mode:
+                    active_keys = [k for k in int_store.list_keys("gemini") if k.get("enabled")]
+                    seen_k_ids: set[str] = set()
+                    for _ in range(max(1, len(active_keys))):
+                        ko = int_store.acquire_key("gemini")
+                        if ko and ko["id"] not in seen_k_ids and ko.get("api_key"):
+                            seen_k_ids.add(ko["id"])
+                            pool_api_keys.append(ko["api_key"])
 
                 transcribe_prompt = (
                     "Transcribe ALL student rows visible in this class roster image as plain text, "

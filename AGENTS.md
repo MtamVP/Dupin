@@ -1,9 +1,9 @@
-# AGENTS.md — Hướng dẫn Vận hành Stalker++ dành cho AI Agents
+# AGENTS.md — Hướng dẫn Vận hành Dupin dành cho AI Agents
 
-Tài liệu này dành cho các AI Coding & Research Agents (**Antigravity, Claude Code, Codex, Cursor, ChatGPT**) khi đọc, vận hành hoặc mở rộng kho mã nguồn **Stalker++**.
+Tài liệu này dành cho các AI Coding & Research Agents (**Antigravity, Claude Code, Codex, Cursor, ChatGPT**) khi đọc, vận hành hoặc mở rộng kho mã nguồn **Dupin**.
 
 ## 1. Sứ mệnh & Bản chất Hệ thống
-**Stalker++** là hệ thống **Local-First Multi-Agent OSINT & 8D Entity Resolution Knowledge Graph** chạy trên máy người dùng. Thay vì quét username máy móc như các công cụ OSINT thế hệ cũ, Stalker++ hợp tác cùng con người để:
+**Dupin** là hệ thống **Local-First Multi-Agent OSINT & 8D Entity Resolution Knowledge Graph** chạy trên máy người dùng. Thay vì quét username máy móc như các công cụ OSINT thế hệ cũ, Dupin hợp tác cùng con người để:
 - Bóc tách dữ liệu công khai (Public OSINT only) thành **8 nhóm đặc trưng đa chiều** (`FeatureCategory`) có độ bất định và ràng buộc loại trừ (`NEGATIVE`).
 - Điều tra theo cây giả thuyết **MCTS (UCB1)** có quay lui (`DEAD_END_BACKTRACKED`) và vòng lặp **Reflexion** tự học từ khóa loại trừ.
 - Kiểm chứng trích dẫn gốc chống ảo giác (**CriticVerifierAgent**) và dự đoán liên kết ẩn (**Adamic-Adar**).

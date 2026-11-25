@@ -1,4 +1,4 @@
-# All-in-One Local-First Stack: Stalker++ Workbench (React + FastAPI) + Parallel SearXNG
+# All-in-One Local-First Stack: Dupin Workbench (React + FastAPI) + Parallel SearXNG
 services:
   searxng:
     image: searxng/searxng:latest

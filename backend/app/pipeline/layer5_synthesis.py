@@ -168,6 +168,29 @@ async def run_layer5_synthesis(
                     break
             if google_ai_summary or not rotate_synth_key:
                 break
+    elif live_search and not google_ai_summary and ranked_sources and local_cfg.active_mode in ("local_only", "ollama_local"):
+        from app.core.llm_provider import OllamaProvider
+
+        src_digest = "\n".join(f"- {s['title']} ({s['url']}): {s['snippet']}" for s in ranked_sources[:8])
+        local_synth_prompt = (
+            f"Bạn là chuyên gia OSINT phân tích dữ liệu công khai (chế độ cục bộ Zero Cloud-AI).\n"
+            f"Mục tiêu: {target_name} | Ngày/năm sinh: {parsed['birth_date'] or parsed['birth_year'] or 'Chưa rõ'} | "
+            f"Tổ chức: {parsed['organizations']}\n"
+            f"Nguồn công khai đã qua Tầng 2 Gatekeeper:\n{src_digest}\n\n"
+            "Hãy tổng hợp ngắn gọn bằng tiếng Việt theo 3 ý: (1) Nguồn đáng giá nhất, (2) Nhận định khoanh vùng & Độ bất định, (3) Gợi ý bước tra cứu tiếp theo."
+        )
+        try:
+            google_ai_summary = await OllamaProvider(
+                local_cfg.ollama_base_url, local_cfg.ollama_model
+            ).generate(local_synth_prompt)
+            if google_ai_summary:
+                bb.log(
+                    "ReaderAgent",
+                    "OLLAMA_LOCAL_SYNTHESIS",
+                    f"Tổng hợp cục bộ Zero Cloud-AI bằng Ollama ({local_cfg.ollama_model})",
+                )
+        except Exception:
+            pass
 
     # Build clean human-readable executive report
     readable_claims = [

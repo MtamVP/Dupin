@@ -1015,41 +1015,47 @@ async def run_layer1_intake(
         exif_meta = extract_image_exif_metadata(image_b64)
         v_prompt = build_imint_vision_prompt(prompt)
         try:
-            from app.core.key_pool import IntegrationStore
+            from app.core.key_pool import IntegrationStore, is_zero_cloud_ai_mode
 
             v_pool = IntegrationStore(store.db_path)
-            active_v_keys = [k for k in v_pool.list_keys("gemini") if k.get("enabled")]
-            max_v_attempts = max(1, min(len(active_v_keys), 8))
-            tried_v_ids: set[str] = set()
-            for v_attempt in range(max_v_attempts):
-                v_key = v_pool.acquire_key("gemini")
-                if v_key and v_key["id"] in tried_v_ids:
-                    break
-                if v_key:
-                    tried_v_ids.add(v_key["id"])
-                v_api_key = v_key["api_key"] if v_key else (settings.gemini_api_key if v_attempt == 0 else "")
-                v_model = model_override or (
-                    v_key["model"] if (v_key and v_key.get("model")) else settings.gemini_model
-                )
-                if not v_api_key:
-                    break
-                try:
-                    vision_extracted_text = await GeminiProvider(v_api_key, v_model).analyze_image_and_text(
-                        v_prompt, image_b64, mime_type=image_mime, client=client
-                    )
-                    if vision_extracted_text:
+            v_local_cfg = v_pool.get_local_config()
+            if not is_zero_cloud_ai_mode(v_local_cfg.active_mode):
+                active_v_keys = [k for k in v_pool.list_keys("gemini") if k.get("enabled")]
+                max_v_attempts = max(1, min(len(active_v_keys), 8))
+                tried_v_ids: set[str] = set()
+                for v_attempt in range(max_v_attempts):
+                    v_key = v_pool.acquire_key("gemini")
+                    if v_key and v_key["id"] in tried_v_ids:
                         break
-                except httpx.HTTPStatusError as exc:
                     if v_key:
-                        v_pool.report_key_error(v_key["id"], is_rate_limit=(exc.response.status_code == 429))
-                    continue
-                except Exception:
-                    if v_key:
-                        v_pool.report_key_error(v_key["id"], is_rate_limit=False)
-                    continue
-            if not vision_extracted_text and settings.llm_provider == "ollama":
+                        tried_v_ids.add(v_key["id"])
+                    v_api_key = v_key["api_key"] if v_key else (settings.gemini_api_key if v_attempt == 0 else "")
+                    v_model = model_override or (
+                        v_key["model"] if (v_key and v_key.get("model")) else settings.gemini_model
+                    )
+                    if not v_api_key:
+                        break
+                    try:
+                        vision_extracted_text = await GeminiProvider(v_api_key, v_model).analyze_image_and_text(
+                            v_prompt, image_b64, mime_type=image_mime, client=client
+                        )
+                        if vision_extracted_text:
+                            break
+                    except httpx.HTTPStatusError as exc:
+                        if v_key:
+                            v_pool.report_key_error(v_key["id"], is_rate_limit=(exc.response.status_code == 429))
+                        continue
+                    except Exception:
+                        if v_key:
+                            v_pool.report_key_error(v_key["id"], is_rate_limit=False)
+                        continue
+            if not vision_extracted_text and (
+                settings.llm_provider == "ollama"
+                or v_local_cfg.active_mode in ("local_only", "ollama_local")
+            ):
                 vision_extracted_text = await OllamaProvider(
-                    settings.ollama_base_url, settings.ollama_model
+                    v_local_cfg.ollama_base_url or settings.ollama_base_url,
+                    v_local_cfg.ollama_model or settings.ollama_model,
                 ).analyze_image_and_text(v_prompt, image_b64, mime_type=image_mime, client=client)
         except Exception:
             vision_extracted_text = ""
