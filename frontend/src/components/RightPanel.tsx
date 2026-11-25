@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   BookmarkCheck,
@@ -64,6 +64,36 @@ export function RightPanel({
   const [exportFormat, setExportFormat] = useState<'docx' | 'pdf' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix'>('docx')
   const [inspectLoading, setInspectLoading] = useState(false)
   const [inspectError, setInspectError] = useState('')
+  const [localSnapshot, setLocalSnapshot] = useState<{
+    found: boolean
+    doc_type?: string
+    is_stale?: boolean
+    wayback_url?: string
+    column_headers?: string[]
+    total_lines?: number
+    window_start?: number
+    window_end?: number
+    lines?: Array<{ line_number: number; text: string; is_match: boolean }>
+  } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    if (!inspectedSource?.url) {
+      setLocalSnapshot(null)
+      return
+    }
+    api
+      .getDocumentSnapshot(inspectedSource.url, targetTerms, 10)
+      .then((res) => {
+        if (!cancelled) setLocalSnapshot(res)
+      })
+      .catch(() => {
+        if (!cancelled) setLocalSnapshot(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [inspectedSource?.url, targetTerms.join('|')])
 
   // Inline editing state (replaces native browser window.prompt for desktop-app UX)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -604,6 +634,68 @@ export function RightPanel({
                   {inspectedSource.snippet || t.noSnippetFallback}
                 </p>
               </div>
+
+              {localSnapshot?.found && localSnapshot.lines && localSnapshot.lines.length > 0 && (
+                <div
+                  className="border p-3"
+                  style={{
+                    background: 'var(--color-surface-card)',
+                    borderColor: 'var(--color-hairline)',
+                    borderRadius: 'var(--radius-lg)',
+                  }}
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-medium" style={{ color: 'var(--color-ink)' }}>
+                      {lang === 'vi'
+                        ? `Bản lưu cục bộ (${localSnapshot.doc_type || 'cache'}) · Dòng ${localSnapshot.window_start}–${localSnapshot.window_end}/${localSnapshot.total_lines}`
+                        : `Local Snapshot (${localSnapshot.doc_type || 'cache'}) · Lines ${localSnapshot.window_start}–${localSnapshot.window_end}/${localSnapshot.total_lines}`}
+                    </span>
+                    {localSnapshot.wayback_url && (
+                      <a
+                        href={localSnapshot.wayback_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-[11px] underline"
+                        style={{ color: 'var(--color-muted)' }}
+                      >
+                        Wayback
+                      </a>
+                    )}
+                  </div>
+                  {localSnapshot.column_headers && localSnapshot.column_headers.length > 0 && (
+                    <div
+                      className="mb-1.5 overflow-x-auto border px-2 py-1 font-mono text-[11px] font-semibold"
+                      style={{
+                        background: 'var(--color-canvas-soft)',
+                        borderColor: 'var(--color-hairline)',
+                        borderRadius: 'var(--radius-xs)',
+                        color: 'var(--color-ink)',
+                      }}
+                    >
+                      {localSnapshot.column_headers.join(' | ')}
+                    </div>
+                  )}
+                  <div className="max-h-60 space-y-0.5 overflow-y-auto font-mono text-[11px] leading-[1.45]">
+                    {localSnapshot.lines.map((ln) => (
+                      <div
+                        key={ln.line_number}
+                        className="flex gap-2 px-1.5 py-0.5"
+                        style={{
+                          background: ln.is_match ? 'var(--color-canvas-soft)' : 'transparent',
+                          color: ln.is_match ? 'var(--color-ink)' : 'var(--color-body)',
+                          borderRadius: 'var(--radius-xs)',
+                          fontWeight: ln.is_match ? 600 : 400,
+                        }}
+                      >
+                        <span className="w-7 shrink-0 select-none text-right" style={{ color: 'var(--color-muted)' }}>
+                          {ln.line_number}
+                        </span>
+                        <span className="break-words">{ln.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {(inspectedSource.url.toLowerCase().split('?')[0].match(/\.(pdf|xlsx)$/) ||
                 /\/(download|downloadfile|getfile|viewfile|storage\/download|attachments?|tai-file)/i.test(

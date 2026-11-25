@@ -135,7 +135,9 @@ def test_end_to_end_divide_and_conquer_tree_crawl_prune_snowball_and_backtrack(t
             return httpx.Response(200, headers={"content-type": "text/html"}, text=html)
         return httpx.Response(404)
 
-    async def fake_inspect_doc(url: str, target_terms: list[str], timeout: float = 10.0, client: Any = None) -> dict[str, Any]:
+    async def fake_inspect_doc(
+        url: str, target_terms: list[str], timeout: float = 10.0, client: Any = None, db_path: Any = None
+    ) -> dict[str, Any]:
         if url.endswith("/uploads/khoi12.pdf"):
             return {
                 "ok": True,

@@ -58,6 +58,36 @@ export const api = {
   deleteGraphEdge: (edgeId: string) =>
     jsonFetch<{ deleted: boolean; id: string }>(`/api/edges/${edgeId}`, { method: 'DELETE' }),
 
+  getDocumentSnapshot: (url: string, terms: string[], window = 10) =>
+    jsonFetch<{
+      found: boolean
+      url: string
+      doc_type?: string
+      is_stale?: boolean
+      wayback_url?: string
+      column_headers?: string[]
+      matched_line_index?: number | null
+      matched_term?: string
+      total_lines?: number
+      window_start?: number
+      window_end?: number
+      lines?: Array<{ line_number: number; text: string; is_match: boolean }>
+    }>(
+      `/api/cache/document/snapshot?url=${encodeURIComponent(url)}&terms=${encodeURIComponent(terms.join(','))}&window=${window}`,
+    ),
+  getDocumentCacheStats: () =>
+    jsonFetch<{
+      url_entries: number
+      unique_contents: number
+      by_doc_type: Record<string, number>
+      total_cached_chars: number
+    }>('/api/cache/document/stats'),
+  clearDocumentCache: (docType?: string) =>
+    jsonFetch<{ deleted_urls: number; deleted_contents: number }>(
+      docType ? `/api/cache/document?doc_type=${encodeURIComponent(docType)}` : '/api/cache/document',
+      { method: 'DELETE' },
+    ),
+
   listDossier: (workspaceId: string) =>
     jsonFetch<{ items: DossierItem[] }>(`/api/workspaces/${workspaceId}/dossier`),
   addDossier: (

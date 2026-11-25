@@ -1289,6 +1289,55 @@ async def export_workspace_verified_json(
     )
 
 
+@app.get("/api/cache/document/stats")
+def get_document_cache_stats() -> dict[str, Any]:
+    """Return stats for the 2-table persistent document & OCR cache."""
+    from app.core.document_cache import DocumentCache
+
+    return DocumentCache(store.db_path).stats()
+
+
+@app.delete("/api/cache/document")
+def clear_document_cache(doc_type: Optional[str] = Query(None)) -> dict[str, int]:
+    """Clear persistent document/OCR cache (optionally filtered by doc_type)."""
+    from app.core.document_cache import DocumentCache
+
+    return DocumentCache(store.db_path).clear(doc_type=doc_type)
+
+
+@app.get("/api/cache/document/snapshot")
+def get_document_evidence_snapshot(
+    url: str = Query(..., description="Original source URL to look up in local persistent cache"),
+    terms: str = Query("", description="Comma-separated target terms to center the ±window snapshot around"),
+    window: int = Query(10, ge=1, le=40),
+) -> dict[str, Any]:
+    """Return a Local Evidence Snapshot (±window lines + pinned column_headers) even if origin returns 503/403."""
+    from app.core.document_cache import DocumentCache, build_evidence_snapshot
+
+    cache = DocumentCache(store.db_path)
+    entry = cache.get_by_url(url, allow_stale=True)
+    wayback_url = f"https://web.archive.org/web/*/{url.strip()}" if url.strip().startswith(("http://", "https://")) else ""
+    if entry is None:
+        return {"found": False, "url": url, "wayback_url": wayback_url}
+
+    query_terms = [t.strip() for t in terms.split(",") if t.strip()]
+    meta = entry.get("metadata") or {}
+    snap = build_evidence_snapshot(
+        entry["extracted_text"],
+        query_terms,
+        column_headers=meta.get("column_headers") or [],
+        window=window,
+    )
+    return {
+        "found": True,
+        "url": entry["url"],
+        "doc_type": entry["doc_type"],
+        "is_stale": bool(entry.get("is_stale")),
+        "wayback_url": wayback_url,
+        **snap,
+    }
+
+
 @app.get("/llms.txt", response_class=PlainTextResponse)
 def serve_llms_txt() -> str:
     path = REPO_ROOT / "llms.txt"

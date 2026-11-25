@@ -745,7 +745,7 @@ async def run_layer3_collectors(
                 if is_inspectable_document_url(s_url):
                     try:
                         doc_res = await fetch_and_inspect_document(
-                            s_url, target_terms=pdf_terms, timeout=8.0, client=client
+                            s_url, target_terms=pdf_terms, timeout=8.0, client=client, db_path=store.db_path
                         )
                         if doc_res.get("ok"):
                             fetched_deep += 1

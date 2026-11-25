@@ -475,7 +475,9 @@ class InvestigationTree:
             for att_url in attachment_urls[:max_attachments_per_branch]:
                 scanned_doc_urls.add(att_url)
                 search_terms = [t for t in [target_name] if len(t) >= 3]
-                doc_res = await fetch_and_inspect_document(att_url, search_terms, timeout=10.0, client=client)
+                doc_res = await fetch_and_inspect_document(
+                    att_url, search_terms, timeout=10.0, client=client, db_path=ws_conn.db_path
+                )
                 if not doc_res.get("ok") or not doc_res.get("excerpts"):
                     continue
 

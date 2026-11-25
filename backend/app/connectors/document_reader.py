@@ -13,9 +13,129 @@ from typing import Any, Optional
 
 import httpx
 
+from app.core.document_cache import (
+    DocumentCache,
+    detect_column_headers_from_lines,
+    hash_bytes,
+)
 from app.core.normalizer import normalize_text
 
 MAX_DOC_BYTES = 12 * 1024 * 1024  # 12 MB safety ceiling
+
+
+def _extract_full_text_from_pdf(pdf_bytes: bytes, max_pages: int = 120) -> tuple[str, dict[str, Any]]:
+    """Extract full plain-text lines (with page markers) and metadata from a PDF for persistent caching."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    total_pages = len(reader.pages)
+    all_lines: list[str] = []
+    total_chars = 0
+    header_hint = ""
+
+    for page_idx in range(min(total_pages, max_pages)):
+        try:
+            page_text = reader.pages[page_idx].extract_text() or ""
+        except Exception:
+            continue
+        total_chars += len(page_text.strip())
+        lines = [ln.strip() for ln in page_text.splitlines() if ln.strip()]
+        if page_idx == 0 and lines and not header_hint:
+            header_hint = " | ".join(lines[:4])[:240]
+        all_lines.extend(lines)
+
+    is_scanned = total_pages > 0 and total_chars < 40
+    col_headers = detect_column_headers_from_lines(all_lines)
+    return "\n".join(all_lines), {
+        "doc_type": "pdf",
+        "total_pages": total_pages,
+        "scanned_pages_detected": is_scanned,
+        "header_hint": header_hint,
+        "column_headers": col_headers,
+    }
+
+
+def _extract_full_text_from_xlsx(xlsx_bytes: bytes) -> tuple[str, dict[str, Any]]:
+    """Extract all non-empty rows and detected column headers from an Excel workbook for persistent caching."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(xlsx_bytes), read_only=True, data_only=True)
+    sheet_names = list(wb.sheetnames)
+    all_lines: list[str] = []
+    detected_headers: list[str] = []
+
+    for sname in sheet_names[:10]:
+        ws = wb[sname]
+        headers: list[str] = []
+        for row in ws.iter_rows(values_only=True):
+            vals = [str(c).strip() if c is not None else "" for c in row]
+            non_empty = [v for v in vals if v]
+            if not non_empty:
+                continue
+            row_joined = " | ".join(non_empty)
+            if not headers and len(non_empty) >= 2 and any(
+                h in row_joined.lower() for h in ("họ", "tên", "mssv", "mã", "ngày sinh", "lớp", "name", "id")
+            ):
+                headers = [v for v in vals if v]
+                if not detected_headers:
+                    detected_headers = headers[:16]
+                all_lines.append(" | ".join(headers))
+                continue
+            if headers:
+                pairs = [
+                    f"{headers[i] if i < len(headers) else f'Col{i+1}'}: {vals[i]}"
+                    for i in range(len(vals))
+                    if vals[i]
+                ]
+                all_lines.append(" · ".join(pairs))
+            else:
+                all_lines.append(row_joined)
+    wb.close()
+    return "\n".join(all_lines), {
+        "doc_type": "xlsx",
+        "sheets": sheet_names,
+        "scanned_pages_detected": False,
+        "header_hint": " | ".join(detected_headers)[:240] if detected_headers else "",
+        "column_headers": detected_headers,
+    }
+
+
+def extract_matching_excerpts_from_text(
+    full_text: str,
+    target_terms: list[str],
+    *,
+    max_excerpts: int = 6,
+) -> list[dict[str, Any]]:
+    """Match target_terms locally against cached extracted_text lines (0 ms, 0 API tokens)."""
+    tokens = _build_search_tokens(target_terms)
+    if not tokens or not full_text:
+        return []
+    lines = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
+    excerpts: list[dict[str, Any]] = []
+    for line_idx, line in enumerate(lines):
+        norm_line = normalize_text(line)
+        raw_low = line.lower()
+        matched_terms = [
+            orig
+            for orig, norm_t in tokens
+            if (norm_t and norm_t in norm_line) or (orig.lower() in raw_low)
+        ]
+        if not matched_terms:
+            continue
+        start_i = max(0, line_idx - 1)
+        end_i = min(len(lines), line_idx + 2)
+        context_block = " \n ".join(lines[start_i:end_i])
+        excerpts.append(
+            {
+                "page": 1,
+                "matched_terms": matched_terms,
+                "line": line[:400],
+                "context": context_block[:700],
+            }
+        )
+        if len(excerpts) >= max_excerpts:
+            break
+    return excerpts
 
 
 def _build_search_tokens(target_terms: list[str]) -> list[tuple[str, str]]:
@@ -207,18 +327,58 @@ async def fetch_and_inspect_document(
     target_terms: list[str],
     timeout: float = 10.0,
     client: Optional[httpx.AsyncClient] = None,
+    db_path: Optional[Any] = None,
 ) -> dict[str, Any]:
-    """Download a public PDF/XLSX and extract matching rows for target_terms."""
+    """Download a public PDF/XLSX (with 2-table persistent cache + 503/403 stale fallback) and extract matching rows."""
     clean_url = url.strip()
     if not clean_url.startswith(("http://", "https://")):
         return {"ok": False, "url": clean_url, "error": "Unsupported URL scheme", "excerpts": []}
 
+    doc_cache = DocumentCache(db_path) if db_path is not None else None
+    stale_entry: Optional[dict[str, Any]] = None
+    if doc_cache is not None:
+        fresh = doc_cache.get_by_url(clean_url, allow_stale=False)
+        if fresh is not None:
+            meta = fresh.get("metadata") or {}
+            excerpts = extract_matching_excerpts_from_text(fresh["extracted_text"], target_terms)
+            return {
+                "ok": True,
+                "url": clean_url,
+                "doc_type": fresh["doc_type"],
+                "total_pages": meta.get("total_pages", 0),
+                "sheets": meta.get("sheets", []),
+                "scanned_pages_detected": bool(meta.get("scanned_pages_detected")),
+                "header_hint": meta.get("header_hint", ""),
+                "column_headers": meta.get("column_headers", []),
+                "excerpts": excerpts,
+                "cache_hit": True,
+                "served_from_stale_cache": False,
+            }
+        stale_entry = doc_cache.get_by_url(clean_url, allow_stale=True)
+
+    def _build_stale_fallback(entry: dict[str, Any]) -> dict[str, Any]:
+        meta = entry.get("metadata") or {}
+        excerpts = extract_matching_excerpts_from_text(entry["extracted_text"], target_terms)
+        return {
+            "ok": True,
+            "url": clean_url,
+            "doc_type": entry["doc_type"],
+            "total_pages": meta.get("total_pages", 0),
+            "sheets": meta.get("sheets", []),
+            "scanned_pages_detected": bool(meta.get("scanned_pages_detected")),
+            "header_hint": meta.get("header_hint", ""),
+            "column_headers": meta.get("column_headers", []),
+            "excerpts": excerpts,
+            "cache_hit": True,
+            "served_from_stale_cache": True,
+        }
+
+    req_headers = {"User-Agent": "Dupin-ResearchBot/2.0 (+public-osint)"}
+    if stale_entry and stale_entry.get("etag"):
+        req_headers["If-None-Match"] = stale_entry["etag"]
+
     async def _download(c: httpx.AsyncClient) -> httpx.Response:
-        return await c.get(
-            clean_url,
-            headers={"User-Agent": "StalkerPlusPlus-ResearchBot/1.0 (+public-osint)"},
-            follow_redirects=True,
-        )
+        return await c.get(clean_url, headers=req_headers, follow_redirects=True)
 
     try:
         if client is not None:
@@ -226,7 +386,11 @@ async def fetch_and_inspect_document(
         else:
             async with httpx.AsyncClient(timeout=timeout, verify=False) as temp_client:
                 resp = await _download(temp_client)
+        if resp.status_code == 304 and stale_entry is not None:
+            return _build_stale_fallback(stale_entry)
         if resp.status_code != 200:
+            if stale_entry is not None and resp.status_code in (403, 429, 500, 502, 503, 504):
+                return _build_stale_fallback(stale_entry)
             return {
                 "ok": False,
                 "url": clean_url,
@@ -241,16 +405,71 @@ async def fetch_and_inspect_document(
                 "error": "Document exceeds 12 MB safety limit",
                 "excerpts": [],
             }
+        etag_val = resp.headers.get("etag", "")
+        csha = hash_bytes(raw)
+        if doc_cache is not None:
+            existing_content = doc_cache.get_by_content_hash(csha)
+            if existing_content is not None:
+                doc_cache.link_url_to_existing_content(
+                    url=clean_url,
+                    content_sha256=csha,
+                    doc_type=existing_content["doc_type"],
+                    etag=etag_val,
+                )
+                meta = existing_content.get("metadata") or {}
+                excerpts = extract_matching_excerpts_from_text(existing_content["extracted_text"], target_terms)
+                return {
+                    "ok": True,
+                    "url": clean_url,
+                    "doc_type": existing_content["doc_type"],
+                    "total_pages": meta.get("total_pages", 0),
+                    "sheets": meta.get("sheets", []),
+                    "scanned_pages_detected": bool(meta.get("scanned_pages_detected")),
+                    "header_hint": meta.get("header_hint", ""),
+                    "column_headers": meta.get("column_headers", []),
+                    "excerpts": excerpts,
+                    "cache_hit": True,
+                    "served_from_stale_cache": False,
+                }
+
         ctype = resp.headers.get("content-type", "").lower()
         low_path = clean_url.lower().split("?")[0]
         if "pdf" in ctype or low_path.endswith(".pdf") or raw[:4] == b"%PDF":
+            if doc_cache is not None:
+                full_text, meta = _extract_full_text_from_pdf(raw)
+                if full_text and not meta.get("scanned_pages_detected"):
+                    doc_cache.put(
+                        url=clean_url,
+                        content_sha256=csha,
+                        doc_type="pdf",
+                        extracted_text=full_text,
+                        metadata=meta,
+                        etag=etag_val,
+                    )
+                excerpts = extract_matching_excerpts_from_text(full_text, target_terms)
+                return {"ok": True, "url": clean_url, **meta, "excerpts": excerpts, "cache_hit": False}
             parsed = extract_matching_rows_from_pdf(raw, target_terms)
-            return {"ok": True, "url": clean_url, **parsed}
+            return {"ok": True, "url": clean_url, **parsed, "cache_hit": False}
         if "spreadsheet" in ctype or low_path.endswith(".xlsx") or raw[:2] == b"PK":
+            if doc_cache is not None:
+                full_text, meta = _extract_full_text_from_xlsx(raw)
+                if full_text:
+                    doc_cache.put(
+                        url=clean_url,
+                        content_sha256=csha,
+                        doc_type="xlsx",
+                        extracted_text=full_text,
+                        metadata=meta,
+                        etag=etag_val,
+                    )
+                excerpts = extract_matching_excerpts_from_text(full_text, target_terms, max_excerpts=8)
+                return {"ok": True, "url": clean_url, **meta, "excerpts": excerpts, "cache_hit": False}
             parsed = extract_matching_rows_from_xlsx(raw, target_terms)
-            return {"ok": True, "url": clean_url, **parsed}
+            return {"ok": True, "url": clean_url, **parsed, "cache_hit": False}
         return {"ok": False, "url": clean_url, "error": "Not a PDF/XLSX binary", "excerpts": []}
     except Exception as exc:
+        if stale_entry is not None:
+            return _build_stale_fallback(stale_entry)
         return {
             "ok": False,
             "url": clean_url,
@@ -423,30 +642,89 @@ async def scan_roster_portal_page(
         "html_excerpts": [],
         "ocr_excerpts": [],
         "scanned_image_count": 0,
+        "cache_hits": 0,
     }
     if not clean_url.startswith(("http://", "https://")):
         return out
 
-    async def _get(c: httpx.AsyncClient, u: str) -> httpx.Response:
-        return await c.get(
-            u,
-            headers={"User-Agent": "Dupin-ResearchBot/2.0 (+public-osint)"},
-            follow_redirects=True,
-        )
+    doc_cache = DocumentCache(db_path) if db_path is not None else None
+    html_body = ""
+    title = ""
+    clean_txt = ""
+    final_url = clean_url
+    cached_img_urls_all: list[str] = []
+
+    # 0. Pre-network URL cache lookup for the portal HTML page
+    cached_portal = doc_cache.get_by_url(clean_url, allow_stale=False) if doc_cache is not None else None
+    stale_portal = (
+        doc_cache.get_by_url(clean_url, allow_stale=True)
+        if (doc_cache is not None and cached_portal is None)
+        else None
+    )
+
+    async def _get(c: httpx.AsyncClient, u: str, extra_headers: Optional[dict[str, str]] = None) -> httpx.Response:
+        hdrs = {"User-Agent": "Dupin-ResearchBot/2.0 (+public-osint)"}
+        if extra_headers:
+            hdrs.update(extra_headers)
+        return await c.get(u, headers=hdrs, follow_redirects=True)
 
     try:
-        if client is not None:
-            resp = await _get(client, clean_url)
+        if cached_portal is not None:
+            meta = cached_portal.get("metadata") or {}
+            title = str(meta.get("title") or "")
+            clean_txt = cached_portal["extracted_text"]
+            out["ok"] = True
+            out["title"] = title
+            out["attachments"] = list(meta.get("attachments") or [])
+            cached_img_urls_all = list(meta.get("image_urls") or [])
+            out["cache_hits"] += 1
         else:
-            async with httpx.AsyncClient(timeout=timeout, verify=False) as temp_c:
-                resp = await _get(temp_c, clean_url)
-        if resp.status_code != 200:
-            return out
-        html_body = resp.text[:2_500_000]
-        title, clean_txt, _ = clean_html_to_text(html_body)
-        out["ok"] = True
-        out["title"] = title
-        out["attachments"] = extract_embedded_document_links(str(resp.url), html_body, max_links=5)
+            extra_h = {"If-None-Match": stale_portal["etag"]} if (stale_portal and stale_portal.get("etag")) else None
+            resp = None
+            try:
+                if client is not None:
+                    resp = await _get(client, clean_url, extra_h)
+                else:
+                    async with httpx.AsyncClient(timeout=timeout, verify=False) as temp_c:
+                        resp = await _get(temp_c, clean_url, extra_h)
+            except Exception:
+                resp = None
+
+            if resp is not None and resp.status_code == 200:
+                html_body = resp.text[:2_500_000]
+                final_url = str(resp.url)
+                title, clean_txt, _ = clean_html_to_text(html_body)
+                out["ok"] = True
+                out["title"] = title
+                out["attachments"] = extract_embedded_document_links(final_url, html_body, max_links=5)
+                cached_img_urls_all = extract_roster_image_links(final_url, html_body, grade_hint=None, max_images=32)
+                if doc_cache is not None and clean_txt.strip():
+                    doc_cache.put(
+                        url=clean_url,
+                        content_sha256=hash_bytes(html_body.encode("utf-8", errors="ignore")),
+                        doc_type="html_table",
+                        extracted_text=clean_txt,
+                        metadata={
+                            "title": title,
+                            "attachments": out["attachments"],
+                            "image_urls": cached_img_urls_all,
+                            "column_headers": detect_column_headers_from_lines(clean_txt.splitlines()),
+                        },
+                        etag=resp.headers.get("etag", ""),
+                    )
+            elif stale_portal is not None and (
+                resp is None or resp.status_code in (304, 403, 429, 500, 502, 503, 504)
+            ):
+                meta = stale_portal.get("metadata") or {}
+                title = str(meta.get("title") or "")
+                clean_txt = stale_portal["extracted_text"]
+                out["ok"] = True
+                out["title"] = title
+                out["attachments"] = list(meta.get("attachments") or [])
+                cached_img_urls_all = list(meta.get("image_urls") or [])
+                out["cache_hits"] += 1
+            else:
+                return out
 
         # 1. Check inline HTML tables directly for target_terms
         norm_txt = normalize_text(clean_txt)
@@ -456,7 +734,6 @@ async def scan_roster_portal_page(
                 continue
             pos = norm_txt.find(nt)
             if pos >= 0:
-                # Map approximate window in original clean_txt
                 raw_pos = clean_txt.lower().find(term.lower())
                 anchor = raw_pos if raw_pos >= 0 else min(pos, max(0, len(clean_txt) - 1))
                 snippet_line = clean_txt[max(0, anchor - 90) : anchor + 170].strip()
@@ -470,7 +747,7 @@ async def scan_roster_portal_page(
                 )
                 break
 
-        # 2. If no inline HTML text hit and no PDF/XLSX attachment, inspect embedded class-roster images via Vision OCR!
+        # 2. If no inline HTML text hit and no PDF/XLSX attachment, inspect embedded class-roster images via cached Vision OCR!
         if not out["html_excerpts"] and not out["attachments"] and db_path is not None:
             grade_hint: Optional[int] = None
             yr_m = re.search(r"(20\d{2})\s*[-–]\s*(20\d{2})", f"{title} {clean_url}")
@@ -480,9 +757,20 @@ async def scan_roster_portal_page(
                 if 6 <= est_grade <= 12:
                     grade_hint = est_grade
 
-            img_urls = extract_roster_image_links(str(resp.url), html_body, grade_hint=grade_hint, max_images=max_ocr_images)
-            if not img_urls and grade_hint is not None:
-                img_urls = extract_roster_image_links(str(resp.url), html_body, grade_hint=None, max_images=max_ocr_images)
+            if html_body:
+                img_urls = extract_roster_image_links(final_url, html_body, grade_hint=grade_hint, max_images=max_ocr_images)
+                if not img_urls and grade_hint is not None:
+                    img_urls = extract_roster_image_links(final_url, html_body, grade_hint=None, max_images=max_ocr_images)
+            else:
+                if grade_hint is not None:
+                    img_urls = [
+                        u
+                        for u in cached_img_urls_all
+                        if (_ROSTER_CLASS_IMG_HINT_RE.search(u.rsplit("/", 1)[-1]) or None)
+                        and _ROSTER_CLASS_IMG_HINT_RE.search(u.rsplit("/", 1)[-1]).group(1).startswith(str(grade_hint))
+                    ][:max_ocr_images] or cached_img_urls_all[:max_ocr_images]
+                else:
+                    img_urls = cached_img_urls_all[:max_ocr_images]
 
             if img_urls:
                 from app.core.key_pool import IntegrationStore
@@ -497,54 +785,92 @@ async def scan_roster_portal_page(
                     if ko and ko["id"] not in seen_k_ids and ko.get("api_key"):
                         seen_k_ids.add(ko["id"])
                         pool_api_keys.append(ko["api_key"])
-                if pool_api_keys:
-                    ocr_terms_str = ", ".join(target_terms[:3])
-                    ocr_prompt = (
-                        f"Check if ANY student row in this Vietnamese school class roster image matches "
-                        f"these target clues: [{ocr_terms_str}]. "
-                        "If YES, reply ONLY with: FOUND: <full exact row including class name, STT, full name, DOB/gender>. "
-                        "If NO match is present in the image, reply ONLY with: NONE."
-                    )
 
-                    async def _ocr_one(idx: int, img_u: str) -> Optional[dict[str, Any]]:
-                        api_key = pool_api_keys[idx % len(pool_api_keys)]
-                        try:
-                            async with httpx.AsyncClient(timeout=15.0, verify=False) as ic:
-                                ir = await ic.get(img_u, follow_redirects=True)
-                                if ir.status_code != 200 or len(ir.content) < 4000 or len(ir.content) > 4_000_000:
-                                    return None
-                                b64 = base64.b64encode(ir.content).decode("ascii")
-                                mime = ir.headers.get("content-type", "image/png").split(";")[0].strip() or "image/png"
-                                ans = await GeminiProvider(api_key, "gemini-3.5-flash-lite", timeout=25.0).analyze_image_and_text(
-                                    ocr_prompt, b64, mime_type=mime
-                                )
-                                ans_clean = (ans or "").strip()
-                                if ans_clean and ans_clean.upper() != "NONE" and not ans_clean.upper().startswith("NONE"):
-                                    body = ans_clean[6:].strip(" :") if ans_clean.upper().startswith("FOUND") else ans_clean
-                                    fname = img_u.rsplit("/", 1)[-1]
-                                    return {
-                                        "page": 1,
-                                        "matched_terms": target_terms[:2],
-                                        "line": f"[{fname}] {body}",
-                                        "context": f"Ảnh danh sách lớp ({img_u}): {body}",
-                                        "image_url": img_u,
-                                    }
-                        except Exception:
-                            return None
+                transcribe_prompt = (
+                    "Transcribe ALL student rows visible in this class roster image as plain text, "
+                    "one row per line using '|' between columns (e.g. Class | STT | Full Name | DOB | Gender). "
+                    "Put the table column header row on line 1. Reply ONLY with the plain-text table rows."
+                )
+
+                def _match_ocr_text(img_u: str, ocr_text: str) -> Optional[dict[str, Any]]:
+                    matches = extract_matching_excerpts_from_text(ocr_text, target_terms, max_excerpts=1)
+                    if not matches:
                         return None
+                    fname = img_u.rsplit("/", 1)[-1]
+                    hit_line = matches[0]["line"]
+                    return {
+                        "page": 1,
+                        "matched_terms": matches[0]["matched_terms"],
+                        "line": f"[{fname}] {hit_line}",
+                        "context": f"Ảnh danh sách lớp ({img_u}): {hit_line}",
+                        "image_url": img_u,
+                    }
 
-                    # Scan images in parallel batches of 6 rotating across all Gemini keys so 18 class slides finish in ~5s!
-                    sem = asyncio.Semaphore(min(6, max(2, len(pool_api_keys) * 2)))
+                async def _ocr_one(idx: int, img_u: str) -> Optional[dict[str, Any]]:
+                    # 2a. Check URL cache first -> 0 network, 0 Vision API tokens!
+                    if doc_cache is not None:
+                        cached_img = doc_cache.get_by_url(img_u, allow_stale=True)
+                        if cached_img is not None:
+                            out["cache_hits"] += 1
+                            return _match_ocr_text(img_u, cached_img["extracted_text"])
 
-                    async def _guarded(idx: int, u_item: str) -> Optional[dict[str, Any]]:
-                        async with sem:
-                            return await _ocr_one(idx, u_item)
+                    if not pool_api_keys:
+                        return None
+                    api_key = pool_api_keys[idx % len(pool_api_keys)]
+                    try:
+                        async with httpx.AsyncClient(timeout=15.0, verify=False) as ic:
+                            ir = await ic.get(img_u, follow_redirects=True)
+                            if ir.status_code != 200 or len(ir.content) < 4000 or len(ir.content) > 4_000_000:
+                                return None
+                            img_sha = hash_bytes(ir.content)
+                            # 2b. Check content_sha256 cache -> reuse OCR across duplicate URLs!
+                            if doc_cache is not None:
+                                dup_ocr = doc_cache.get_by_content_hash(img_sha)
+                                if dup_ocr is not None:
+                                    doc_cache.link_url_to_existing_content(
+                                        url=img_u,
+                                        content_sha256=img_sha,
+                                        doc_type="vision_ocr",
+                                        etag=ir.headers.get("etag", ""),
+                                    )
+                                    out["cache_hits"] += 1
+                                    return _match_ocr_text(img_u, dup_ocr["extracted_text"])
 
-                    ocr_results = await asyncio.gather(*(_guarded(i, u) for i, u in enumerate(img_urls)), return_exceptions=True)
-                    out["scanned_image_count"] = len(img_urls)
-                    for r_item in ocr_results:
-                        if isinstance(r_item, dict):
-                            out["ocr_excerpts"].append(r_item)
+                            b64 = base64.b64encode(ir.content).decode("ascii")
+                            mime = ir.headers.get("content-type", "image/png").split(";")[0].strip() or "image/png"
+                            ans = await GeminiProvider(api_key, "gemini-3.5-flash-lite", timeout=25.0).analyze_image_and_text(
+                                transcribe_prompt, b64, mime_type=mime
+                            )
+                            ans_clean = (ans or "").strip()
+                            if ans_clean and len(ans_clean) >= 12:
+                                if doc_cache is not None:
+                                    doc_cache.put(
+                                        url=img_u,
+                                        content_sha256=img_sha,
+                                        doc_type="vision_ocr",
+                                        extracted_text=ans_clean,
+                                        metadata={
+                                            "parent_portal_url": clean_url,
+                                            "column_headers": detect_column_headers_from_lines(ans_clean.splitlines()),
+                                        },
+                                        etag=ir.headers.get("etag", ""),
+                                    )
+                                return _match_ocr_text(img_u, ans_clean)
+                    except Exception:
+                        return None
+                    return None
+
+                sem = asyncio.Semaphore(min(6, max(2, len(pool_api_keys) * 2 if pool_api_keys else 4)))
+
+                async def _guarded(idx: int, u_item: str) -> Optional[dict[str, Any]]:
+                    async with sem:
+                        return await _ocr_one(idx, u_item)
+
+                ocr_results = await asyncio.gather(*(_guarded(i, u) for i, u in enumerate(img_urls)), return_exceptions=True)
+                out["scanned_image_count"] = len(img_urls)
+                for r_item in ocr_results:
+                    if isinstance(r_item, dict):
+                        out["ocr_excerpts"].append(r_item)
         return out
     except Exception:
         return out
