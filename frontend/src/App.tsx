@@ -19,6 +19,7 @@ import {
   Globe,
   ImagePlus,
   Link2,
+  Loader2,
   MapPin,
   Moon,
   PanelLeftClose,
@@ -373,15 +374,97 @@ export default function App() {
     }
   }, [theme])
 
+  const anyWsRunning = useMemo(() => Object.values(runningByWs).some(Boolean), [runningByWs])
+  const prevAnyRunningRef = useRef(false)
+  const [recentlyDone, setRecentlyDone] = useState(false)
+
+  useEffect(() => {
+    if (prevAnyRunningRef.current && !anyWsRunning) {
+      setRecentlyDone(true)
+      const timer = window.setTimeout(() => setRecentlyDone(false), 8000)
+      const onFocus = () => setRecentlyDone(false)
+      window.addEventListener('focus', onFocus, { once: true })
+      return () => {
+        window.clearTimeout(timer)
+        window.removeEventListener('focus', onFocus)
+      }
+    }
+    if (anyWsRunning) setRecentlyDone(false)
+    prevAnyRunningRef.current = anyWsRunning
+  }, [anyWsRunning])
+
   useEffect(() => {
     document.documentElement.setAttribute('lang', lang)
-    document.title = lang === 'vi' ? 'Dupin — Trợ lý OSINT 5 Tầng' : 'Dupin — 5-Layer OSINT Workbench'
+    const baseTitle = lang === 'vi' ? 'Dupin — Trợ lý OSINT 5 Tầng' : 'Dupin — 5-Layer OSINT Workbench'
+    if (anyWsRunning) {
+      document.title = lang === 'vi' ? '⏳ Đang điều tra — Dupin' : '⏳ Investigating — Dupin'
+    } else if (recentlyDone) {
+      document.title = lang === 'vi' ? '✓ Hoàn tất — Dupin' : '✓ Done — Dupin'
+    } else {
+      document.title = baseTitle
+    }
     try {
       localStorage.setItem('stalker_lang', lang)
     } catch {
       // ignore
     }
-  }, [lang])
+  }, [lang, anyWsRunning, recentlyDone])
+
+  // Dynamic browser tab favicon: animated rotating ring while running, green check badge when done, default Dupin logo when idle
+  useEffect(() => {
+    const setFaviconSvg = (svg: string) => {
+      let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+      if (!link) {
+        link = document.createElement('link')
+        link.rel = 'icon'
+        document.head.appendChild(link)
+      }
+      link.type = 'image/svg+xml'
+      link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`
+    }
+
+    if (anyWsRunning) {
+      let angle = 0
+      const renderFrame = () => {
+        const svg =
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+          `<rect width="64" height="64" rx="16" fill="#18181a"/>` +
+          `<circle cx="32" cy="32" r="26" fill="none" stroke="#333338" stroke-width="4.5"/>` +
+          `<g transform="rotate(${angle} 32 32)">` +
+          `<path d="M32 6 A26 26 0 0 1 58 32" fill="none" stroke="#f54e00" stroke-width="5" stroke-linecap="round"/>` +
+          `</g>` +
+          `<text x="32" y="42" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="30" font-weight="700" fill="#ececef">D</text>` +
+          `<circle cx="52" cy="52" r="9" fill="#f59e0b" stroke="#18181a" stroke-width="2.5"/>` +
+          `</svg>`
+        setFaviconSvg(svg)
+        angle = (angle + 45) % 360
+      }
+      renderFrame()
+      const iv = window.setInterval(renderFrame, 260)
+      return () => window.clearInterval(iv)
+    }
+
+    if (recentlyDone) {
+      const doneSvg =
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+        `<rect width="64" height="64" rx="16" fill="#18181a"/>` +
+        `<rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#22c55e" stroke-width="3.5"/>` +
+        `<text x="29" y="43" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="34" font-weight="700" fill="#ececef">D</text>` +
+        `<circle cx="50" cy="50" r="11" fill="#22c55e" stroke="#18181a" stroke-width="2.5"/>` +
+        `<path d="M45 50.5 L48.5 54 L55.5 46.5" fill="none" stroke="#18181a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `</svg>`
+      setFaviconSvg(doneSvg)
+      return
+    }
+
+    const idleSvg =
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+      `<rect width="64" height="64" rx="16" fill="#18181a"/>` +
+      `<rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#f54e00" stroke-width="3"/>` +
+      `<text x="32" y="44" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="36" font-weight="700" fill="#ececef">D</text>` +
+      `</svg>`
+    setFaviconSvg(idleSvg)
+  }, [anyWsRunning, recentlyDone])
 
   useEffect(() => {
     try {
@@ -1307,11 +1390,14 @@ export default function App() {
                             <span className="truncate">{ws.name}</span>
                             {isRunning && (
                               <span
-                                className="shrink-0 font-mono text-[11px]"
-                                style={{ color: 'var(--color-muted)' }}
+                                className="inline-flex shrink-0 items-center"
                                 title={t.backgroundRunningTooltip}
+                                aria-label={t.backgroundRunningTooltip}
                               >
-                                …
+                                <Loader2
+                                  className="h-3.5 w-3.5 animate-spin"
+                                  style={{ color: 'var(--color-accent)' }}
+                                />
                               </span>
                             )}
                           </span>
@@ -1467,6 +1553,19 @@ export default function App() {
               <h1 className="truncate font-medium" style={{ color: 'var(--color-ink)' }}>
                 {activeWs?.name || 'Investigation'}
               </h1>
+              {activeWsId && runningByWs[activeWsId] && (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px]"
+                  style={{
+                    background: 'var(--color-surface-card)',
+                    borderColor: 'var(--color-accent)',
+                    color: 'var(--color-accent)',
+                  }}
+                >
+                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                  <span>{lang === 'vi' ? 'Đang chạy' : 'Running'}</span>
+                </span>
+              )}
             </div>
             {activeWs && (
               <button
