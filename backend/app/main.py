@@ -212,6 +212,8 @@ class DossierItemCreate(BaseModel):
     field_value: str = Field(..., min_length=1)
     source_url: str = ""
     note: str = ""
+    subject_name: str = ""
+    subject_relation: str = ""
 
 
 class DossierItemUpdate(BaseModel):
@@ -220,6 +222,8 @@ class DossierItemUpdate(BaseModel):
     field_value: Optional[str] = None
     source_url: Optional[str] = None
     note: Optional[str] = None
+    subject_name: Optional[str] = None
+    subject_relation: Optional[str] = None
 
 
 class SourceFeedbackRequest(BaseModel):
@@ -687,6 +691,8 @@ def add_dossier(workspace_id: str, payload: DossierItemCreate) -> dict[str, Any]
         category=payload.category,
         source_url=payload.source_url,
         note=payload.note,
+        subject_name=payload.subject_name,
+        subject_relation=payload.subject_relation,
     )
 
 
@@ -699,6 +705,8 @@ def update_dossier(item_id: str, payload: DossierItemUpdate) -> dict[str, Any]:
         category=payload.category,
         source_url=payload.source_url,
         note=payload.note,
+        subject_name=payload.subject_name,
+        subject_relation=payload.subject_relation,
     )
     if not updated:
         raise HTTPException(status_code=404, detail="Dossier item not found")

@@ -135,6 +135,8 @@ class GraphStore:
                     field_value TEXT NOT NULL,
                     source_url TEXT NOT NULL DEFAULT '',
                     note TEXT NOT NULL DEFAULT '',
+                    subject_name TEXT NOT NULL DEFAULT '',
+                    subject_relation TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL,
                     FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
                 );
@@ -154,11 +156,16 @@ class GraphStore:
                 ON source_feedback (workspace_id, normalized_url);
                 """
             )
-            # Safe additive migration for existing SQLite databases created before `pinned` column
-            try:
-                conn.execute("ALTER TABLE workspaces ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;")
-            except sqlite3.OperationalError:
-                pass
+            # Safe additive migration for existing SQLite databases created before `pinned` / entity-scoped dossier columns
+            for alter_sql in (
+                "ALTER TABLE workspaces ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
+                "ALTER TABLE dossier_items ADD COLUMN subject_name TEXT NOT NULL DEFAULT '';",
+                "ALTER TABLE dossier_items ADD COLUMN subject_relation TEXT NOT NULL DEFAULT '';",
+            ):
+                try:
+                    conn.execute(alter_sql)
+                except sqlite3.OperationalError:
+                    pass
             # Deduplicate any historical duplicate edges (same workspace_id, source_id, target_id, relation)
             try:
                 conn.execute(
@@ -219,11 +226,12 @@ class GraphStore:
                         )
             except Exception:
                 pass
-        # Sync all existing Dossier items into their workspace's primary Person node so pinned truths override stale scraped claims
+        # Sync all existing Dossier items into their workspace's Person node so pinned truths override stale scraped claims
         try:
             with self._connect() as conn:
                 dos_rows = conn.execute(
-                    "SELECT workspace_id, field_key, field_value, source_url FROM dossier_items ORDER BY updated_at ASC"
+                    "SELECT workspace_id, field_key, field_value, source_url, COALESCE(subject_name, '') AS subject_name "
+                    "FROM dossier_items ORDER BY updated_at ASC"
                 ).fetchall()
             for dr in dos_rows:
                 self._sync_dossier_item_to_graph(
@@ -231,6 +239,7 @@ class GraphStore:
                     dr["field_key"],
                     dr["field_value"],
                     dr["source_url"] or "",
+                    subject_name=dr["subject_name"] or "",
                 )
         except Exception:
             pass
@@ -859,7 +868,10 @@ class GraphStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, workspace_id, category, field_key, field_value, source_url, note, updated_at
+                SELECT id, workspace_id, category, field_key, field_value, source_url, note,
+                       COALESCE(subject_name, '') AS subject_name,
+                       COALESCE(subject_relation, '') AS subject_relation,
+                       updated_at
                 FROM dossier_items
                 WHERE workspace_id = ?
                 ORDER BY updated_at DESC, rowid DESC
@@ -905,17 +917,32 @@ class GraphStore:
         field_key: str,
         field_value: str,
         source_url: str = "",
+        subject_name: str = "",
     ) -> None:
-        """Immediately reflect a user-pinned or edited Dossier item onto the primary Person node AND create Org/Location edges."""
+        """Immediately reflect a user-pinned or edited Dossier item onto the matching Person node AND create Org/Location edges."""
         try:
+            clean_subject = (subject_name or "").strip()
             with self._connect() as conn:
-                person_row = conn.execute(
-                    "SELECT * FROM nodes WHERE workspace_id = ? AND type = 'Person' ORDER BY confidence DESC, updated_at DESC LIMIT 1",
-                    (workspace_id,),
-                ).fetchone()
+                if clean_subject:
+                    person_row = conn.execute(
+                        "SELECT * FROM nodes WHERE workspace_id = ? AND type = 'Person' AND normalized_label = ? LIMIT 1",
+                        (workspace_id, normalize_text(clean_subject)),
+                    ).fetchone()
+                else:
+                    person_row = conn.execute(
+                        "SELECT * FROM nodes WHERE workspace_id = ? AND type = 'Person' ORDER BY confidence DESC, updated_at DESC LIMIT 1",
+                        (workspace_id,),
+                    ).fetchone()
             if not person_row:
-                return
-            person_node = self._row_to_node(person_row)
+                if clean_subject:
+                    created = self.upsert_node(
+                        workspace_id, NodeCreate(type="Person", label=clean_subject, confidence=0.90)
+                    )
+                    person_node = created
+                else:
+                    return
+            else:
+                person_node = self._row_to_node(person_row)
             fk_low = field_key.strip().lower()
             fv = field_value.strip()
             if not fv:
@@ -1156,25 +1183,35 @@ class GraphStore:
         category: str = "general",
         source_url: str = "",
         note: str = "",
+        subject_name: str = "",
+        subject_relation: str = "",
     ) -> dict[str, Any]:
         clean_key = field_key.strip()
         clean_val = field_value.strip()
         clean_cat = category.strip() or "general"
         clean_url = source_url.strip()
         clean_note = note.strip()
+        clean_subject = (subject_name or "").strip()
+        clean_relation = (subject_relation or "").strip()
         norm_url = self._normalize_dossier_url(clean_url)
 
-        # Prevent duplicate entries in the same workspace (by normalized source_url OR exact key+value)
+        # Prevent duplicate entries for the same subject in the same workspace
         with self._connect() as conn:
             existing_rows = conn.execute(
                 """
-                SELECT id, workspace_id, category, field_key, field_value, source_url, note, updated_at
+                SELECT id, workspace_id, category, field_key, field_value, source_url, note,
+                       COALESCE(subject_name, '') AS subject_name,
+                       COALESCE(subject_relation, '') AS subject_relation,
+                       updated_at
                 FROM dossier_items
                 WHERE workspace_id = ?
                 """,
                 (workspace_id,),
             ).fetchall()
             for row in existing_rows:
+                row_subject = (row["subject_name"] or "").strip().lower()
+                if row_subject != clean_subject.lower():
+                    continue
                 row_norm_url = self._normalize_dossier_url(row["source_url"] or "")
                 is_external_url = norm_url.startswith(("http://", "https://"))
                 same_url = bool(is_external_url and row_norm_url and norm_url == row_norm_url)
@@ -1192,8 +1229,9 @@ class GraphStore:
             conn.execute(
                 """
                 INSERT INTO dossier_items (
-                    id, workspace_id, category, field_key, field_value, source_url, note, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    id, workspace_id, category, field_key, field_value, source_url, note,
+                    subject_name, subject_relation, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item_id,
@@ -1203,10 +1241,14 @@ class GraphStore:
                     clean_val,
                     clean_url,
                     clean_note,
+                    clean_subject,
+                    clean_relation,
                     now_iso,
                 ),
             )
-        self._sync_dossier_item_to_graph(workspace_id, clean_key, clean_val, clean_url)
+        self._sync_dossier_item_to_graph(
+            workspace_id, clean_key, clean_val, clean_url, subject_name=clean_subject
+        )
         return {
             "id": item_id,
             "workspace_id": workspace_id,
@@ -1215,6 +1257,8 @@ class GraphStore:
             "field_value": clean_val,
             "source_url": clean_url,
             "note": clean_note,
+            "subject_name": clean_subject,
+            "subject_relation": clean_relation,
             "updated_at": now_iso,
             "already_exists": False,
         }
@@ -1227,32 +1271,47 @@ class GraphStore:
         category: Optional[str] = None,
         source_url: Optional[str] = None,
         note: Optional[str] = None,
+        subject_name: Optional[str] = None,
+        subject_relation: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM dossier_items WHERE id = ?", (item_id,)).fetchone()
             if not row:
                 return None
-            new_key = field_key.strip() if field_key is not None else row["field_key"]
-            new_val = field_value.strip() if field_value is not None else row["field_value"]
+            new_key = field_key.strip() if field_key is not None and field_key.strip() else row["field_key"]
+            new_val = field_value.strip() if field_value is not None and field_value.strip() else row["field_value"]
             new_cat = category.strip() if category is not None else row["category"]
             new_src = source_url.strip() if source_url is not None else row["source_url"]
             new_note = note.strip() if note is not None else row["note"]
+            new_subj = subject_name.strip() if subject_name is not None else (row["subject_name"] or "")
+            new_rel = subject_relation.strip() if subject_relation is not None else (row["subject_relation"] or "")
             now_iso = utc_now().isoformat()
             conn.execute(
                 """
                 UPDATE dossier_items
-                SET category = ?, field_key = ?, field_value = ?, source_url = ?, note = ?, updated_at = ?
+                SET category = ?, field_key = ?, field_value = ?, source_url = ?, note = ?,
+                    subject_name = ?, subject_relation = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (new_cat, new_key, new_val, new_src, new_note, now_iso, item_id),
+                (new_cat, new_key, new_val, new_src, new_note, new_subj, new_rel, now_iso, item_id),
             )
-            updated = conn.execute("SELECT * FROM dossier_items WHERE id = ?", (item_id,)).fetchone()
+            updated = conn.execute(
+                """
+                SELECT id, workspace_id, category, field_key, field_value, source_url, note,
+                       COALESCE(subject_name, '') AS subject_name,
+                       COALESCE(subject_relation, '') AS subject_relation,
+                       updated_at
+                FROM dossier_items WHERE id = ?
+                """,
+                (item_id,),
+            ).fetchone()
         if updated:
             self._sync_dossier_item_to_graph(
                 updated["workspace_id"],
                 updated["field_key"],
                 updated["field_value"],
                 updated["source_url"] or "",
+                subject_name=updated["subject_name"] or "",
             )
         return dict(updated) if updated else None
 

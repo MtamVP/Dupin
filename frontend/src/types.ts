@@ -153,6 +153,8 @@ export interface DossierItem {
   field_value: string
   source_url: string
   note: string
+  subject_name?: string
+  subject_relation?: string
   updated_at: string
   already_exists?: boolean
 }

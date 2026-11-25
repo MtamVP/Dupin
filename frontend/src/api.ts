@@ -92,18 +92,35 @@ export const api = {
     jsonFetch<{ items: DossierItem[] }>(`/api/workspaces/${workspaceId}/dossier`),
   addDossier: (
     workspaceId: string,
-    payload: { field_key: string; field_value: string; source_url?: string; category?: string },
+    payload: {
+      field_key: string
+      field_value: string
+      source_url?: string
+      category?: string
+      subject_name?: string
+      subject_relation?: string
+    },
   ) =>
     jsonFetch<DossierItem>(`/api/workspaces/${workspaceId}/dossier`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  updateDossier: (itemId: string, field_value: string) =>
+  updateDossier: (
+    itemId: string,
+    patch:
+      | string
+      | {
+          field_key?: string
+          field_value?: string
+          subject_name?: string
+          subject_relation?: string
+        },
+  ) =>
     jsonFetch<DossierItem>(`/api/dossier/${itemId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ field_value }),
+      body: JSON.stringify(typeof patch === 'string' ? { field_value: patch } : patch),
     }),
   deleteDossier: (itemId: string) =>
     jsonFetch<{ deleted: boolean }>(`/api/dossier/${itemId}`, { method: 'DELETE' }),

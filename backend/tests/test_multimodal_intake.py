@@ -209,3 +209,63 @@ async def test_layer1_combines_dossier_birth_year_with_vision_partial_day_month(
         v_prompt = build_imint_vision_prompt("xem ảnh", dossier_context="Họ và tên: Trần Gia Mẫu\nNăm sinh: 2007")
         assert "Năm sinh: 2007" in v_prompt
         assert "31/07/2007" in v_prompt or "DD/MM/YYYY" in v_prompt
+
+
+@pytest.mark.asyncio
+async def test_entity_scoped_dossier_isolation_and_field_key_update() -> None:
+    """Primary target and Related Person dossier entries must remain strictly isolated,
+    and PATCH /api/dossier/{id} must allow updating BOTH field_key and field_value.
+    """
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        store = GraphStore(db_path=Path(tmpdir) / "scoped.db")
+        ws = store.create_workspace(SimpleNamespace(name="Trần Gia Mẫu", description=""))
+        # Primary target dossier
+        item_primary_year = store.add_dossier_item(ws.id, "Năm sinh", "2007", category="spatiotemporal")
+        store.add_dossier_item(ws.id, "Họ và tên", "Trần Gia Mẫu", category="identity")
+        store.add_dossier_item(ws.id, "Trường / Tổ chức", "RMIT Vietnam", category="education_career")
+        # Related person dossier (brother)
+        store.add_dossier_item(
+            ws.id, "Họ và tên", "Trần Anh Khoa", category="social_relation",
+            subject_name="Trần Anh Khoa", subject_relation="Anh ruột",
+        )
+        store.add_dossier_item(
+            ws.id, "Năm sinh", "2001", category="spatiotemporal",
+            subject_name="Trần Anh Khoa", subject_relation="Anh ruột",
+        )
+        store.add_dossier_item(
+            ws.id, "Trường / Tổ chức", "HCMUT", category="education_career",
+            subject_name="Trần Anh Khoa", subject_relation="Anh ruột",
+        )
+
+        # Updating BOTH field_key and field_value works
+        updated = store.update_dossier_item(item_primary_year["id"], field_key="Ngày sinh", field_value="31/07/2007")
+        assert updated is not None
+        assert updated["field_key"] == "Ngày sinh"
+        assert updated["field_value"] == "31/07/2007"
+
+        # 1. Investigating primary target must hydrate ONLY primary target (2007, RMIT), NEVER brother's 2001/HCMUT
+        ctx_primary = await run_layer1_intake(
+            store=store,
+            workspace_id=ws.id,
+            prompt="tìm thêm thông tin về Trần Gia Mẫu",
+        )
+        assert ctx_primary.parsed["target_name"] == "Trần Gia Mẫu"
+        assert ctx_primary.parsed["birth_date"] == "31/07/2007"
+        assert ctx_primary.parsed["birth_year"] == 2007
+        assert any("rmit" in o.lower() for o in ctx_primary.parsed["organizations"])
+        assert all("hcmut" not in o.lower() for o in ctx_primary.parsed["organizations"])
+
+        # Simulate prior assistant turn for primary target, then pivot to brother
+        store.add_chat_message(
+            ws.id, role="assistant", content="ok", payload={"parsed_clues": {"target_name": "Trần Gia Mẫu"}}
+        )
+        ctx_brother = await run_layer1_intake(
+            store=store,
+            workspace_id=ws.id,
+            prompt="Trần Anh Khoa là anh ruột của Trần Gia Mẫu",
+        )
+        assert ctx_brother.parsed["target_name"] == "Trần Anh Khoa"
+        assert ctx_brother.parsed["birth_year"] == 2001
+        assert ctx_brother.parsed["birth_date"] == ""
+        assert any("hcmut" in o.lower() for o in ctx_brother.parsed["organizations"])
+        assert all("rmit" not in o.lower() for o in ctx_brother.parsed["organizations"])

@@ -1052,7 +1052,19 @@ async def run_layer1_intake(
         payload=user_msg_payload,
     )
 
-    dossier_blob = "\n".join(f"{it['field_key']}: {it['field_value']}" for it in dossier_items)
+    primary_dossier_items = [it for it in dossier_items if not str(it.get("subject_name") or "").strip()]
+    related_dossier_items = [it for it in dossier_items if str(it.get("subject_name") or "").strip()]
+    dossier_lines = [f"{it['field_key']}: {it['field_value']}" for it in primary_dossier_items]
+    if related_dossier_items:
+        rel_summary_seen: set[str] = set()
+        for rit in related_dossier_items:
+            r_name = str(rit.get("subject_name") or "").strip()
+            r_rel = str(rit.get("subject_relation") or "Người liên quan").strip()
+            sig = f"{r_name.lower()}|{r_rel.lower()}"
+            if r_name and sig not in rel_summary_seen:
+                rel_summary_seen.add(sig)
+                dossier_lines.append(f"Người liên quan ({r_rel}): {r_name}")
+    dossier_blob = "\n".join(dossier_lines)
 
     # Vision OCR / IMINT (Uniforms, Badges, Signage, License Plates) + Local EXIF/GPS Metadata Extraction
     vision_extracted_text = ""
@@ -1268,51 +1280,85 @@ async def run_layer1_intake(
             or normalize_text(first_part_preview).startswith(normalize_text(parsed_tname_preview))
         )
     )
+    # Entity-Scoped Single-Source-of-Truth Dossier Hydration:
+    # - When investigating the primary target: hydrate ALL items belonging to primary target (`subject_name == ""`),
+    #   and NEVER mix in a related person's DOB/MSSV/school.
+    # - When pivoted to a related person: hydrate ONLY items belonging to THAT related person (`subject_name == target_name`),
+    #   and re-decode anchors strictly from the new prompt + that person's scoped dossier.
     if pivoted_to_new_person:
-        # Re-decode anchors strictly from the NEW prompt + attachments (excluding old person's dossier_blob)
+        active_dossier_items = [
+            it
+            for it in related_dossier_items
+            if normalize_text(str(it.get("subject_name") or "")) == normalize_text(parsed_tname_preview)
+        ]
+        scoped_dossier_blob = "\n".join(f"{it['field_key']}: {it['field_value']}" for it in active_dossier_items)
         new_person_text = "\n".join(
-            part for part in (prompt, vision_extracted_text, attached_file_text or "", geo_blob) if part
+            part for part in (prompt, vision_extracted_text, attached_file_text or "", scoped_dossier_blob, geo_blob) if part
         ).strip()
         anchors = decode_high_entropy_anchors(new_person_text)
     else:
-        # Hydrate Verified Dossier items into active search context (same target person)
-        for it in dossier_items:
-            fk = it["field_key"].lower()
-            fv = it["field_value"].strip()
-            if not fv:
-                continue
-            cur_tn = str(parsed.get("target_name") or "").strip()
-            cur_tn_low = cur_tn.lower()
-            is_cur_tn_placeholder = (
-                not cur_tn
-                or cur_tn == "Đối tượng chưa rõ tên"
-                or cur_tn[0].islower()
-                or cur_tn_low.startswith(_GENERIC_PROMPT_PREFIXES)
-                or any(cur_tn_low.endswith(sfx) for sfx in _CONVERSATIONAL_SUFFIXES)
-                or " của " in cur_tn_low
-            )
-            if any(k in fk for k in ("tên", "name", "mục tiêu")) and is_cur_tn_placeholder:
-                parsed["target_name"] = fv
-            elif any(k in fk for k in ("trường", "tổ chức", "công ty", "org", "school")) and fv not in parsed["organizations"]:
-                parsed["organizations"].append(fv)
-            elif any(k in fk for k in ("địa chỉ", "địa điểm", "quê", "location", "tọa độ")) and fv not in parsed["locations"]:
-                parsed["locations"].append(fv)
-            elif any(k in fk for k in ("ngày sinh", "năm sinh", "dob", "birth")):
-                ndob, nyear = _normalize_dob_safe(fv)
-                if ndob and not parsed["birth_date"]:
-                    parsed["birth_date"] = ndob
-                    if not parsed["birth_year"] and nyear:
-                        parsed["birth_year"] = nyear
-                elif not parsed["birth_year"]:
-                    m_yr = re.search(r"\b(19[4-9]\d|20[0-2]\d)\b", fv)
-                    if m_yr:
-                        parsed["birth_year"] = int(m_yr.group(1))
-            elif any(k in fk for k in ("alias", "nick", "username", "github")) and fv not in parsed["aliases"] and not fv.isdigit():
-                parsed["aliases"].append(fv)
-            elif any(k in fk for k in ("loại trừ", "negative")) and fv not in parsed["negative_keywords"]:
-                parsed["negative_keywords"].append(fv)
-            elif fv not in parsed["keywords"] and len(fv) <= 60:
-                parsed["keywords"].append(fv)
+        active_dossier_items = primary_dossier_items
+        scoped_dossier_blob = "\n".join(f"{it['field_key']}: {it['field_value']}" for it in active_dossier_items)
+
+    # Single-Source-of-Truth pass: parse the scoped dossier through `parse_user_prompt` so ANY standard
+    # field (Năm sinh, Ngày sinh, Trường, Địa điểm, Alias, Loại trừ, SĐT, Email...) is hydrated identically to chat!
+    if scoped_dossier_blob.strip():
+        dossier_parsed = parse_user_prompt(scoped_dossier_blob)
+        if not parsed.get("birth_date") and dossier_parsed.get("birth_date"):
+            parsed["birth_date"] = dossier_parsed["birth_date"]
+        if not parsed.get("birth_year") and dossier_parsed.get("birth_year"):
+            parsed["birth_year"] = dossier_parsed["birth_year"]
+        for org_val in dossier_parsed.get("organizations", []):
+            if not any(normalize_text(org_val) == normalize_text(o) for o in parsed["organizations"]):
+                parsed["organizations"].append(org_val)
+        for loc_val in dossier_parsed.get("locations", []):
+            if not any(normalize_text(loc_val) == normalize_text(l) for l in parsed["locations"]):
+                parsed["locations"].append(loc_val)
+        for al_val in dossier_parsed.get("aliases", []):
+            if al_val and not al_val.isdigit() and al_val not in parsed["aliases"]:
+                parsed["aliases"].append(al_val)
+        for neg_val in dossier_parsed.get("negative_keywords", []):
+            if neg_val and neg_val not in parsed["negative_keywords"]:
+                parsed["negative_keywords"].append(neg_val)
+
+    # Hydrate explicit Verified Dossier items for the active subject
+    for it in active_dossier_items:
+        fk = it["field_key"].lower()
+        fv = it["field_value"].strip()
+        if not fv:
+            continue
+        cur_tn = str(parsed.get("target_name") or "").strip()
+        cur_tn_low = cur_tn.lower()
+        is_cur_tn_placeholder = (
+            not cur_tn
+            or cur_tn == "Đối tượng chưa rõ tên"
+            or cur_tn[0].islower()
+            or cur_tn_low.startswith(_GENERIC_PROMPT_PREFIXES)
+            or any(cur_tn_low.endswith(sfx) for sfx in _CONVERSATIONAL_SUFFIXES)
+            or " của " in cur_tn_low
+        )
+        if any(k in fk for k in ("tên", "name", "mục tiêu")) and is_cur_tn_placeholder:
+            parsed["target_name"] = fv
+        elif any(k in fk for k in ("trường", "tổ chức", "công ty", "org", "school")) and fv not in parsed["organizations"]:
+            parsed["organizations"].append(fv)
+        elif any(k in fk for k in ("địa chỉ", "địa điểm", "quê", "location", "tọa độ")) and fv not in parsed["locations"]:
+            parsed["locations"].append(fv)
+        elif any(k in fk for k in ("ngày sinh", "năm sinh", "dob", "birth")):
+            ndob, nyear = _normalize_dob_safe(fv)
+            if ndob and not parsed["birth_date"]:
+                parsed["birth_date"] = ndob
+                if not parsed["birth_year"] and nyear:
+                    parsed["birth_year"] = nyear
+            elif not parsed["birth_year"]:
+                m_yr = re.search(r"\b(19[4-9]\d|20[0-2]\d)\b", fv)
+                if m_yr:
+                    parsed["birth_year"] = int(m_yr.group(1))
+        elif any(k in fk for k in ("alias", "nick", "username", "github")) and fv not in parsed["aliases"] and not fv.isdigit():
+            parsed["aliases"].append(fv)
+        elif any(k in fk for k in ("loại trừ", "negative")) and fv not in parsed["negative_keywords"]:
+            parsed["negative_keywords"].append(fv)
+        elif fv not in parsed["keywords"] and len(fv) <= 60:
+            parsed["keywords"].append(fv)
 
     if geo_point and geo_point.get("label"):
         g_lbl = str(geo_point["label"]).strip()

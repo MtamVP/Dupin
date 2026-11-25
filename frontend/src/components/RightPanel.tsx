@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   BookmarkCheck,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Download,
   ExternalLink,
@@ -12,6 +14,8 @@ import {
   Pencil,
   Plus,
   Trash2,
+  User,
+  Users,
   X,
 } from 'lucide-react'
 import { api } from '../api'
@@ -95,22 +99,69 @@ export function RightPanel({
     }
   }, [inspectedSource?.url, targetTerms.join('|')])
 
-  // Inline editing state (replaces native browser window.prompt for desktop-app UX)
+  // Inline editing state (allows editing BOTH field_key and field_value)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingKey, setEditingKey] = useState('')
   const [editingVal, setEditingVal] = useState('')
+
+  // Entity-scoped Dossier state (Primary Target vs Related Persons collapsible cards)
+  const [addScope, setAddScope] = useState<'primary' | 'related'>('primary')
+  const [subjectName, setSubjectName] = useState('')
+  const [subjectRelation, setSubjectRelation] = useState('')
+  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({})
+
+  const primaryItems = dossierItems.filter((it) => !(it.subject_name || '').trim())
+  const relatedGroups = (() => {
+    const map = new Map<string, { name: string; relation: string; items: DossierItem[] }>()
+    for (const it of dossierItems) {
+      const sName = (it.subject_name || '').trim()
+      if (!sName) continue
+      const key = sName.toLowerCase()
+      const existing = map.get(key)
+      if (existing) {
+        existing.items.push(it)
+        if (!existing.relation && it.subject_relation) {
+          existing.relation = it.subject_relation
+        }
+      } else {
+        map.set(key, {
+          name: sName,
+          relation: (it.subject_relation || '').trim() || (lang === 'vi' ? 'Người liên quan' : 'Related person'),
+          items: [it],
+        })
+      }
+    }
+    return Array.from(map.values())
+  })()
+
+  function toggleSubjectCard(name: string) {
+    const k = name.toLowerCase()
+    setExpandedSubjects((prev) => ({ ...prev, [k]: !prev[k] }))
+  }
 
   async function handleManualAdd() {
     if (!workspaceId || !fieldKey.trim() || !fieldVal.trim()) return
+    const scopedName = addScope === 'related' ? subjectName.trim() : ''
+    const scopedRel = addScope === 'related' ? subjectRelation.trim() : ''
+    if (addScope === 'related' && !scopedName) {
+      setManualNotice(lang === 'vi' ? 'Vui lòng nhập tên người liên quan.' : 'Please enter the related person name.')
+      return
+    }
     try {
       const saved = await api.addDossier(workspaceId, {
         field_key: fieldKey.trim(),
         field_value: fieldVal.trim(),
         source_url: sourceUrl.trim(),
+        subject_name: scopedName,
+        subject_relation: scopedRel,
       })
       if (saved.already_exists) {
         setManualNotice(t.dossierDuplicateNotice)
         setTimeout(() => setManualNotice(''), 3000)
         return
+      }
+      if (scopedName) {
+        setExpandedSubjects((prev) => ({ ...prev, [scopedName.toLowerCase()]: true }))
       }
       setFieldKey('')
       setFieldVal('')
@@ -123,10 +174,14 @@ export function RightPanel({
   }
 
   async function handleSaveInlineEdit(itemId: string) {
-    if (!editingVal.trim()) return
+    if (!editingKey.trim() || !editingVal.trim()) return
     try {
-      await api.updateDossier(itemId, editingVal.trim())
+      await api.updateDossier(itemId, {
+        field_key: editingKey.trim(),
+        field_value: editingVal.trim(),
+      })
       setEditingId(null)
+      setEditingKey('')
       setEditingVal('')
       await onDossierChanged()
     } catch (e) {
@@ -316,7 +371,7 @@ export function RightPanel({
             </label>
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
+          <div className="flex-1 space-y-3 overflow-y-auto p-4">
             {dossierItems.length === 0 ? (
               <p className="text-[13px] leading-[1.5]" style={{ color: 'var(--color-muted)' }}>
                 {t.dossierEmptyBeforeBold}
@@ -326,111 +381,339 @@ export function RightPanel({
                 {t.dossierEmptyAfter}
               </p>
             ) : (
-              dossierItems.map((it) => {
-                const isEditing = editingId === it.id
-                return (
-                  <div
-                    key={it.id}
-                    className="border p-3"
-                    style={{
-                      background: 'var(--color-surface-card)',
-                      borderColor: 'var(--color-hairline)',
-                      borderRadius: 'var(--radius-lg)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[12px] font-medium" style={{ color: 'var(--color-muted)' }}>
-                        {it.field_key}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {isEditing ? (
-                          <>
-                            <button
-                              onClick={() => handleSaveInlineEdit(it.id)}
-                              className="p-1"
-                              style={{ color: 'var(--color-semantic-success)' }}
-                              title={t.saveBtn}
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setEditingId(null)}
-                              className="p-1"
-                              style={{ color: 'var(--color-muted)' }}
-                              title={t.cancelBtn}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              onClick={() => {
-                                setEditingId(it.id)
-                                setEditingVal(it.field_value)
-                              }}
-                              className="p-1"
-                              style={{ color: 'var(--color-muted)' }}
-                              title={t.editTooltip}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDelete(it.id)}
-                              className="p-1"
-                              style={{ color: 'var(--color-muted)' }}
-                              title={t.deleteTooltip}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {isEditing ? (
-                      <textarea
-                        rows={2}
-                        autoFocus
-                        value={editingVal}
-                        onChange={(e) => setEditingVal(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault()
-                            handleSaveInlineEdit(it.id)
-                          } else if (e.key === 'Escape') {
-                            setEditingId(null)
-                          }
-                        }}
-                        className="mt-1.5 w-full border p-2 text-[13px] outline-none"
-                        style={{
-                          background: 'var(--color-canvas-soft)',
-                          borderColor: 'var(--color-hairline-strong)',
-                          borderRadius: 'var(--radius-sm)',
-                          color: 'var(--color-ink)',
-                        }}
-                      />
-                    ) : (
-                      <div className="mt-1 text-[14px] leading-[1.5]" style={{ color: 'var(--color-ink)' }}>
-                        {it.field_value}
-                      </div>
-                    )}
-
-                    {safeExternalUrl(it.source_url) && (
-                      <a
-                        href={safeExternalUrl(it.source_url)!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-[11px] hover:underline"
+              <>
+                {/* Section 1: Primary Target */}
+                {primaryItems.length > 0 && (
+                  <div className="space-y-2">
+                    {relatedGroups.length > 0 && (
+                      <div
+                        className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase"
                         style={{ color: 'var(--color-muted)' }}
                       >
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{it.source_url}</span>
-                      </a>
+                        <User className="h-3 w-3" />
+                        <span>{lang === 'vi' ? `Mục tiêu chính (${primaryItems.length})` : `Primary Target (${primaryItems.length})`}</span>
+                      </div>
                     )}
+                    {primaryItems.map((it) => {
+                      const isEditing = editingId === it.id
+                      return (
+                        <div
+                          key={it.id}
+                          className="border p-3"
+                          style={{
+                            background: 'var(--color-surface-card)',
+                            borderColor: 'var(--color-hairline)',
+                            borderRadius: 'var(--radius-lg)',
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            {isEditing ? (
+                              <input
+                                value={editingKey}
+                                onChange={(e) => setEditingKey(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault()
+                                    handleSaveInlineEdit(it.id)
+                                  } else if (e.key === 'Escape') {
+                                    setEditingId(null)
+                                  }
+                                }}
+                                placeholder={lang === 'vi' ? 'Tên thẻ...' : 'Field label...'}
+                                className="min-w-0 flex-1 border px-2 py-1 font-mono text-[12px] outline-none"
+                                style={{
+                                  background: 'var(--color-canvas-soft)',
+                                  borderColor: 'var(--color-hairline-strong)',
+                                  borderRadius: 'var(--radius-sm)',
+                                  color: 'var(--color-ink)',
+                                }}
+                              />
+                            ) : (
+                              <span className="font-mono text-[12px] font-medium" style={{ color: 'var(--color-muted)' }}>
+                                {it.field_key}
+                              </span>
+                            )}
+                            <div className="flex shrink-0 items-center gap-1">
+                              {isEditing ? (
+                                <>
+                                  <button
+                                    onClick={() => handleSaveInlineEdit(it.id)}
+                                    className="p-1"
+                                    style={{ color: 'var(--color-semantic-success)' }}
+                                    title={t.saveBtn}
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    onClick={() => setEditingId(null)}
+                                    className="p-1"
+                                    style={{ color: 'var(--color-muted)' }}
+                                    title={t.cancelBtn}
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    onClick={() => {
+                                      setEditingId(it.id)
+                                      setEditingKey(it.field_key)
+                                      setEditingVal(it.field_value)
+                                    }}
+                                    className="p-1"
+                                    style={{ color: 'var(--color-muted)' }}
+                                    title={t.editTooltip}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    onClick={() => handleDelete(it.id)}
+                                    className="p-1"
+                                    style={{ color: 'var(--color-muted)' }}
+                                    title={t.deleteTooltip}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          {isEditing ? (
+                            <textarea
+                              rows={2}
+                              autoFocus
+                              value={editingVal}
+                              onChange={(e) => setEditingVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault()
+                                  handleSaveInlineEdit(it.id)
+                                } else if (e.key === 'Escape') {
+                                  setEditingId(null)
+                                }
+                              }}
+                              className="mt-1.5 w-full border p-2 text-[13px] outline-none"
+                              style={{
+                                background: 'var(--color-canvas-soft)',
+                                borderColor: 'var(--color-hairline-strong)',
+                                borderRadius: 'var(--radius-sm)',
+                                color: 'var(--color-ink)',
+                              }}
+                            />
+                          ) : (
+                            <div className="mt-1 text-[14px] leading-[1.5]" style={{ color: 'var(--color-ink)' }}>
+                              {it.field_value}
+                            </div>
+                          )}
+
+                          {safeExternalUrl(it.source_url) && (
+                            <a
+                              href={safeExternalUrl(it.source_url)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-[11px] hover:underline"
+                              style={{ color: 'var(--color-muted)' }}
+                            >
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{it.source_url}</span>
+                            </a>
+                          )}
+                        </div>
+                      )
+                    })}
                   </div>
-                )
-              })
+                )}
+
+                {/* Section 2: Related Persons (Collapsible Entity-Scoped Cards) */}
+                {relatedGroups.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <div
+                      className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase"
+                      style={{ color: 'var(--color-muted)' }}
+                    >
+                      <Users className="h-3 w-3" />
+                      <span>
+                        {lang === 'vi'
+                          ? `Người liên quan / Người thân (${relatedGroups.length})`
+                          : `Related Persons (${relatedGroups.length})`}
+                      </span>
+                    </div>
+                    {relatedGroups.map((grp) => {
+                      const isOpen = !!expandedSubjects[grp.name.toLowerCase()]
+                      return (
+                        <div
+                          key={grp.name}
+                          className="overflow-hidden border"
+                          style={{
+                            background: 'var(--color-surface-card)',
+                            borderColor: 'var(--color-hairline)',
+                            borderRadius: 'var(--radius-lg)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleSubjectCard(grp.name)}
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:opacity-90"
+                            style={{ background: 'var(--color-canvas-soft)' }}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              {isOpen ? (
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-muted)' }} />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-muted)' }} />
+                              )}
+                              <div className="min-w-0">
+                                <div className="truncate text-[13px] font-medium" style={{ color: 'var(--color-ink)' }}>
+                                  {grp.name}
+                                </div>
+                                <div className="truncate font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                                  {grp.relation} · {grp.items.length} {lang === 'vi' ? 'mục' : 'items'}
+                                </div>
+                              </div>
+                            </div>
+                          </button>
+
+                          {isOpen && (
+                            <div className="space-y-2 border-t p-2.5" style={{ borderColor: 'var(--color-hairline)' }}>
+                              {grp.items.map((it) => {
+                                const isEditing = editingId === it.id
+                                return (
+                                  <div
+                                    key={it.id}
+                                    className="border p-2.5"
+                                    style={{
+                                      background: 'var(--color-canvas-soft)',
+                                      borderColor: 'var(--color-hairline)',
+                                      borderRadius: 'var(--radius-md)',
+                                    }}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      {isEditing ? (
+                                        <input
+                                          value={editingKey}
+                                          onChange={(e) => setEditingKey(e.target.value)}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                              e.preventDefault()
+                                              handleSaveInlineEdit(it.id)
+                                            } else if (e.key === 'Escape') {
+                                              setEditingId(null)
+                                            }
+                                          }}
+                                          className="min-w-0 flex-1 border px-2 py-0.5 font-mono text-[11px] outline-none"
+                                          style={{
+                                            background: 'var(--color-surface-card)',
+                                            borderColor: 'var(--color-hairline-strong)',
+                                            borderRadius: 'var(--radius-sm)',
+                                            color: 'var(--color-ink)',
+                                          }}
+                                        />
+                                      ) : (
+                                        <span className="font-mono text-[11px] font-medium" style={{ color: 'var(--color-muted)' }}>
+                                          {it.field_key}
+                                        </span>
+                                      )}
+                                      <div className="flex shrink-0 items-center gap-1">
+                                        {isEditing ? (
+                                          <>
+                                            <button
+                                              onClick={() => handleSaveInlineEdit(it.id)}
+                                              className="p-0.5"
+                                              style={{ color: 'var(--color-semantic-success)' }}
+                                              title={t.saveBtn}
+                                            >
+                                              <Check className="h-3.5 w-3.5" />
+                                            </button>
+                                            <button
+                                              onClick={() => setEditingId(null)}
+                                              className="p-0.5"
+                                              style={{ color: 'var(--color-muted)' }}
+                                              title={t.cancelBtn}
+                                            >
+                                              <X className="h-3.5 w-3.5" />
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <button
+                                              onClick={() => {
+                                                setEditingId(it.id)
+                                                setEditingKey(it.field_key)
+                                                setEditingVal(it.field_value)
+                                              }}
+                                              className="p-0.5"
+                                              style={{ color: 'var(--color-muted)' }}
+                                              title={t.editTooltip}
+                                            >
+                                              <Pencil className="h-3 w-3" />
+                                            </button>
+                                            <button
+                                              onClick={() => handleDelete(it.id)}
+                                              className="p-0.5"
+                                              style={{ color: 'var(--color-muted)' }}
+                                              title={t.deleteTooltip}
+                                            >
+                                              <Trash2 className="h-3 w-3" />
+                                            </button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+                                    {isEditing ? (
+                                      <textarea
+                                        rows={2}
+                                        autoFocus
+                                        value={editingVal}
+                                        onChange={(e) => setEditingVal(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault()
+                                            handleSaveInlineEdit(it.id)
+                                          } else if (e.key === 'Escape') {
+                                            setEditingId(null)
+                                          }
+                                        }}
+                                        className="mt-1 w-full border p-1.5 text-[12px] outline-none"
+                                        style={{
+                                          background: 'var(--color-surface-card)',
+                                          borderColor: 'var(--color-hairline-strong)',
+                                          borderRadius: 'var(--radius-sm)',
+                                          color: 'var(--color-ink)',
+                                        }}
+                                      />
+                                    ) : (
+                                      <div className="mt-0.5 text-[13px] leading-[1.45]" style={{ color: 'var(--color-ink)' }}>
+                                        {it.field_value}
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAddScope('related')
+                                  setSubjectName(grp.name)
+                                  setSubjectRelation(grp.relation)
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] hover:underline"
+                                style={{ color: 'var(--color-muted)' }}
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>
+                                  {lang === 'vi' ? `Thêm thông tin cho ${grp.name}` : `Add info for ${grp.name}`}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -441,6 +724,68 @@ export function RightPanel({
             {manualNotice && (
               <div className="text-[12px]" style={{ color: 'var(--color-semantic-error)' }}>
                 {manualNotice}
+              </div>
+            )}
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setAddScope('primary')}
+                className="flex-1 border px-2 py-1 font-medium transition-colors"
+                style={{
+                  borderRadius: 'var(--radius-sm)',
+                  borderColor: addScope === 'primary' ? 'var(--color-ink)' : 'var(--color-hairline)',
+                  background: addScope === 'primary' ? 'var(--color-surface-card)' : 'transparent',
+                  color: addScope === 'primary' ? 'var(--color-ink)' : 'var(--color-muted)',
+                }}
+              >
+                {lang === 'vi' ? 'Mục tiêu chính' : 'Primary Target'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddScope('related')}
+                className="flex-1 border px-2 py-1 font-medium transition-colors"
+                style={{
+                  borderRadius: 'var(--radius-sm)',
+                  borderColor: addScope === 'related' ? 'var(--color-ink)' : 'var(--color-hairline)',
+                  background: addScope === 'related' ? 'var(--color-surface-card)' : 'transparent',
+                  color: addScope === 'related' ? 'var(--color-ink)' : 'var(--color-muted)',
+                }}
+              >
+                {lang === 'vi' ? 'Người liên quan' : 'Related Person'}
+              </button>
+            </div>
+            {addScope === 'related' && (
+              <div className="flex gap-2">
+                <input
+                  list="dupin-related-subjects"
+                  value={subjectName}
+                  onChange={(e) => setSubjectName(e.target.value)}
+                  placeholder={lang === 'vi' ? 'Tên người thân / liên quan...' : 'Related person name...'}
+                  className="h-8 flex-1 border px-2.5 text-[12px] outline-none"
+                  style={{
+                    background: 'var(--color-surface-card)',
+                    borderColor: 'var(--color-hairline)',
+                    borderRadius: 'var(--radius-md)',
+                    color: 'var(--color-ink)',
+                  }}
+                />
+                <datalist id="dupin-related-subjects">
+                  {relatedGroups.map((g) => (
+                    <option key={g.name} value={g.name} />
+                  ))}
+                </datalist>
+                <input
+                  value={subjectRelation}
+                  onChange={(e) => setSubjectRelation(e.target.value)}
+                  placeholder={lang === 'vi' ? 'Quan hệ (vd: Anh ruột)' : 'Relation'}
+                  className="h-8 w-2/5 border px-2.5 text-[12px] outline-none"
+                  style={{
+                    background: 'var(--color-surface-card)',
+                    borderColor: 'var(--color-hairline)',
+                    borderRadius: 'var(--radius-md)',
+                    color: 'var(--color-ink)',
+                  }}
+                />
               </div>
             )}
             <div className="flex gap-2">
@@ -486,7 +831,7 @@ export function RightPanel({
               />
               <button
                 onClick={handleManualAdd}
-                disabled={!fieldKey.trim() || !fieldVal.trim()}
+                disabled={!fieldKey.trim() || !fieldVal.trim() || (addScope === 'related' && !subjectName.trim())}
                 className="btn-secondary inline-flex h-9 items-center gap-1 px-3 text-[13px] disabled:opacity-45"
               >
                 <Plus className="h-3.5 w-3.5" />
