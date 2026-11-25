@@ -276,7 +276,11 @@ def build_private_train_noisy_corpus(train_json_path: Path) -> tuple[LocalNoisyC
             if not u:
                 continue
             expected_urls.append(u)
-            corpus.add_doc(url=u, title=f"{c.get('workspace_name', '')} | {snip[:80]}", snippet=snip, is_decoy=False)
+            # Use only the real saved snippet/title (do NOT inject workspace_name to avoid artificial recall inflation!)
+            parts = snip.split(" — ", 1)
+            real_title = parts[0][:120] if len(parts) == 2 else snip[:90]
+            real_snip = parts[1] if len(parts) == 2 else snip
+            corpus.add_doc(url=u, title=real_title, snippet=real_snip, is_decoy=False)
 
         if not expected_urls:
             continue

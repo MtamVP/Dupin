@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from app.agents.critic import verify_quote_grounding
+from app.agents.resolver import EntityResolutionAgent
+from app.connectors.document_reader import extract_roster_candidates_from_excerpts
 from app.core.anchor_decoder import decode_high_entropy_anchors
+from app.core.schemas import FeatureCategory, FeatureClaim, Node
 from app.pipeline.layer1_intake import parse_user_prompt
 from app.pipeline.layer2_gatekeeper import OuterGatekeeper
 from app.pipeline.models import InvestigationContext
@@ -90,6 +93,55 @@ def evaluate_tier1_components() -> dict[str, Any]:
     neg_critic_total = sum(1 for c in data["critic_grounding_cases"] if not c["expected_verified"])
     ungrounded_claim_rate = ungrounded_leaks / neg_critic_total if neg_critic_total else 0.0
 
+    # Roster partial-name expansion (including 5-word names)
+    roster_failures: list[str] = []
+    for rc in data.get("roster_expansion_cases", []):
+        cands = extract_roster_candidates_from_excerpts([{"page": 1, "line": rc["line"]}], rc["partial_name"])
+        if not cands or cands[0]["full_name"] != rc["expected_full_name"] or cands[0]["birth_date"] != rc["expected_dob"]:
+            roster_failures.append(f"{rc['id']}: got {cands}")
+
+    # 8D Entity Resolution (same entity + negative veto)
+    resolver = EntityResolutionAgent()
+    er_failures: list[str] = []
+    for ec in data.get("entity_resolution_cases", []):
+        node_a = Node(
+            id=f"{ec['id']}-a",
+            workspace_id="eval",
+            type="Person",
+            label=ec["label_a"],
+            normalized_label=ec["label_a"].lower(),
+            claims=[
+                FeatureClaim(
+                    category=FeatureCategory(c["category"]),
+                    key=c["key"],
+                    value=c["value"],
+                    polarity=c["polarity"],
+                    source_url="https://eval.example.edu.vn/a",
+                )
+                for c in ec["claims_a"]
+            ],
+        )
+        node_b = Node(
+            id=f"{ec['id']}-b",
+            workspace_id="eval",
+            type="Person",
+            label=ec["label_b"],
+            normalized_label=ec["label_b"].lower(),
+            claims=[
+                FeatureClaim(
+                    category=FeatureCategory(c["category"]),
+                    key=c["key"],
+                    value=c["value"],
+                    polarity=c["polarity"],
+                    source_url="https://eval.example.edu.vn/b",
+                )
+                for c in ec["claims_b"]
+            ],
+        )
+        rep = resolver.compare_nodes(node_a, node_b)
+        if rep.decision != ec["expected_decision"]:
+            er_failures.append(f"{ec['id']}: expected {ec['expected_decision']}, got {rep.decision} ({rep.overall_probability})")
+
     return {
         "tier": "tier1_component_replay",
         "gatekeeper": {
@@ -112,6 +164,14 @@ def evaluate_tier1_components() -> dict[str, Any]:
             "ungrounded_claim_rate": round(ungrounded_claim_rate, 4),
             "failures": critic_failures,
         },
+        "roster_expansion": {
+            "total": len(data.get("roster_expansion_cases", [])),
+            "failures": roster_failures,
+        },
+        "entity_resolution_8d": {
+            "total": len(data.get("entity_resolution_cases", [])),
+            "failures": er_failures,
+        },
     }
 
 
@@ -125,3 +185,5 @@ def test_tier1_component_replay_baseline() -> None:
     assert report["anchor_decoder"]["failures"] == []
     assert report["critic_grounding"]["failures"] == []
     assert report["critic_grounding"]["ungrounded_claim_rate"] == 0.0
+    assert report["roster_expansion"]["failures"] == []
+    assert report["entity_resolution_8d"]["failures"] == []

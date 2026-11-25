@@ -172,5 +172,53 @@
       "claim_quote": "Giám đốc điều hành tại Tập đoàn XYZ từ năm 2015",
       "expected_verified": false
     }
+  ],
+  "roster_expansion_cases": [
+    {
+      "id": "ROSTER_01_PARTIAL_MIDDLE_GIVEN",
+      "partial_name": "Minh Ngọc",
+      "line": "12A13 13 Trần Thị Minh Ngọc 18/12/2007",
+      "expected_full_name": "Trần Thị Minh Ngọc",
+      "expected_dob": "18/12/2007"
+    },
+    {
+      "id": "ROSTER_02_FIVE_WORD_NAME",
+      "partial_name": "Minh Anh",
+      "line": "12A04 08 Nguyễn Thị Hoàng Minh Anh 22/09/2007",
+      "expected_full_name": "Nguyễn Thị Hoàng Minh Anh",
+      "expected_dob": "22/09/2007"
+    }
+  ],
+  "entity_resolution_cases": [
+    {
+      "id": "ER_01_SAME_ENTITY_SHARED_ORG_AND_DOB",
+      "label_a": "Phạm Việt Anh",
+      "claims_a": [
+        {"category": "identity", "key": "birth_date", "value": "23/03/2007", "polarity": "POSITIVE"},
+        {"category": "education_career", "key": "school_or_org", "value": "UEH", "polarity": "POSITIVE"},
+        {"category": "spatiotemporal", "key": "location", "value": "TP.HCM", "polarity": "POSITIVE"},
+        {"category": "technical_artifact", "key": "email", "value": "anh.31251029991@st.ueh.edu.vn", "polarity": "POSITIVE"}
+      ],
+      "label_b": "Pham Viet Anh",
+      "claims_b": [
+        {"category": "identity", "key": "birth_date", "value": "23/03/2007", "polarity": "POSITIVE"},
+        {"category": "education_career", "key": "school_or_org", "value": "UEH", "polarity": "POSITIVE"},
+        {"category": "spatiotemporal", "key": "location", "value": "TP.HCM", "polarity": "POSITIVE"},
+        {"category": "technical_artifact", "key": "email", "value": "anh.31251029991@st.ueh.edu.vn", "polarity": "POSITIVE"}
+      ],
+      "expected_decision": "SAME_ENTITY"
+    },
+    {
+      "id": "ER_02_NEGATIVE_CONSTRAINT_VETO",
+      "label_a": "Phạm Việt Anh",
+      "claims_a": [
+        {"category": "negative_constraint", "key": "exclude_org", "value": "AlphaCorp", "polarity": "NEGATIVE"}
+      ],
+      "label_b": "Phạm Việt Anh",
+      "claims_b": [
+        {"category": "education_career", "key": "school_or_org", "value": "AlphaCorp", "polarity": "POSITIVE"}
+      ],
+      "expected_decision": "DIFFERENT_ENTITY"
+    }
   ]
 }
