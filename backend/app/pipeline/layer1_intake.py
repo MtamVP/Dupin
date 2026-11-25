@@ -672,6 +672,52 @@ def _normalize_dob_safe(raw_dob: str) -> tuple[str, Optional[int]]:
     return "", None
 
 
+_EN_MONTH_MAP: dict[str, int] = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+_DAYS_IN_MONTH = (0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+_PARTIAL_VN_DOB_RE = re.compile(
+    r"(?:ngày\s+sinh|năm\s+sinh|sinh\s+ngày|sinh\s+nhật|birthday|dob)\s*[:\s\-–]*\s*"
+    r"(?:ngày\s+)?(\d{1,2})\s*(?:tháng|/|[\-.])\s*(\d{1,2})(?![/\-.]\d{2,4})\b",
+    re.IGNORECASE,
+)
+_PARTIAL_EN_DOB_MD_RE = re.compile(
+    r"(?:birthday|birth\s*date|born|ngày\s+sinh)\s*[:\s\-–]*\s*"
+    r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})(?!\s*,?\s*\d{4})\b",
+    re.IGNORECASE,
+)
+_PARTIAL_EN_DOB_DM_RE = re.compile(
+    r"(?:birthday|birth\s*date|born|ngày\s+sinh)\s*[:\s\-–]*\s*"
+    r"(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?(?!\s*,?\s*\d{4})\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_partial_day_month(text: str) -> Optional[tuple[int, int]]:
+    """Extract partial (day, month) from DOB-labeled phrases like 'Ngày sinh: 31 tháng 7' or 'sinh ngày 31/7'."""
+    if not text:
+        return None
+    m_vn = _PARTIAL_VN_DOB_RE.search(text)
+    if m_vn:
+        d, mo = int(m_vn.group(1)), int(m_vn.group(2))
+        if 1 <= mo <= 12 and 1 <= d <= _DAYS_IN_MONTH[mo]:
+            return (d, mo)
+    m_md = _PARTIAL_EN_DOB_MD_RE.search(text)
+    if m_md:
+        mo = _EN_MONTH_MAP.get(m_md.group(1)[:3].lower(), 0)
+        d = int(m_md.group(2))
+        if 1 <= mo <= 12 and 1 <= d <= _DAYS_IN_MONTH[mo]:
+            return (d, mo)
+    m_dm = _PARTIAL_EN_DOB_DM_RE.search(text)
+    if m_dm:
+        d = int(m_dm.group(1))
+        mo = _EN_MONTH_MAP.get(m_dm.group(2)[:3].lower(), 0)
+        if 1 <= mo <= 12 and 1 <= d <= _DAYS_IN_MONTH[mo]:
+            return (d, mo)
+    return None
+
+
 def parse_user_prompt(prompt: str) -> dict[str, Any]:
     """Parse structured (comma-separated) OR natural-language Vietnamese/English prompts into 8D clues."""
     raw = prompt.strip()
@@ -1006,6 +1052,8 @@ async def run_layer1_intake(
         payload=user_msg_payload,
     )
 
+    dossier_blob = "\n".join(f"{it['field_key']}: {it['field_value']}" for it in dossier_items)
+
     # Vision OCR / IMINT (Uniforms, Badges, Signage, License Plates) + Local EXIF/GPS Metadata Extraction
     vision_extracted_text = ""
     exif_meta: dict[str, Any] = {}
@@ -1013,7 +1061,7 @@ async def run_layer1_intake(
         from app.connectors.multimodal_intake import build_imint_vision_prompt, extract_image_exif_metadata
 
         exif_meta = extract_image_exif_metadata(image_b64)
-        v_prompt = build_imint_vision_prompt(prompt)
+        v_prompt = build_imint_vision_prompt(prompt, dossier_context=dossier_blob)
         try:
             from app.core.key_pool import IntegrationStore, is_zero_cloud_ai_mode
 
@@ -1072,7 +1120,6 @@ async def run_layer1_intake(
                 "label": "EXIF GPS Metadata",
             }
 
-    dossier_blob = "\n".join(f"{it['field_key']}: {it['field_value']}" for it in dossier_items)
     geo_blob = ""
     if geo_point and geo_point.get("lat") is not None and geo_point.get("lng") is not None:
         geo_label = str(geo_point.get("label") or "").strip()
@@ -1234,18 +1281,32 @@ async def run_layer1_intake(
             fv = it["field_value"].strip()
             if not fv:
                 continue
-            if any(k in fk for k in ("tên", "name", "mục tiêu")) and parsed["target_name"] == "Đối tượng chưa rõ tên":
+            cur_tn = str(parsed.get("target_name") or "").strip()
+            cur_tn_low = cur_tn.lower()
+            is_cur_tn_placeholder = (
+                not cur_tn
+                or cur_tn == "Đối tượng chưa rõ tên"
+                or cur_tn[0].islower()
+                or cur_tn_low.startswith(_GENERIC_PROMPT_PREFIXES)
+                or any(cur_tn_low.endswith(sfx) for sfx in _CONVERSATIONAL_SUFFIXES)
+                or " của " in cur_tn_low
+            )
+            if any(k in fk for k in ("tên", "name", "mục tiêu")) and is_cur_tn_placeholder:
                 parsed["target_name"] = fv
             elif any(k in fk for k in ("trường", "tổ chức", "công ty", "org", "school")) and fv not in parsed["organizations"]:
                 parsed["organizations"].append(fv)
             elif any(k in fk for k in ("địa chỉ", "địa điểm", "quê", "location", "tọa độ")) and fv not in parsed["locations"]:
                 parsed["locations"].append(fv)
-            elif any(k in fk for k in ("ngày sinh", "dob", "birth")) and not parsed["birth_date"]:
+            elif any(k in fk for k in ("ngày sinh", "năm sinh", "dob", "birth")):
                 ndob, nyear = _normalize_dob_safe(fv)
-                if ndob:
+                if ndob and not parsed["birth_date"]:
                     parsed["birth_date"] = ndob
                     if not parsed["birth_year"] and nyear:
                         parsed["birth_year"] = nyear
+                elif not parsed["birth_year"]:
+                    m_yr = re.search(r"\b(19[4-9]\d|20[0-2]\d)\b", fv)
+                    if m_yr:
+                        parsed["birth_year"] = int(m_yr.group(1))
             elif any(k in fk for k in ("alias", "nick", "username", "github")) and fv not in parsed["aliases"] and not fv.isdigit():
                 parsed["aliases"].append(fv)
             elif any(k in fk for k in ("loại trừ", "negative")) and fv not in parsed["negative_keywords"]:
@@ -1434,6 +1495,21 @@ async def run_layer1_intake(
                     parsed["birth_year"] = int(c.value)
                 elif c.polarity == "NEGATIVE" and str(c.value) not in parsed["negative_keywords"]:
                     parsed["negative_keywords"].append(str(c.value))
+
+    # Cross-source partial DOB synthesis:
+    # If we know birth_year (e.g., from Verified Dossier 'Năm sinh: 2007') and a partial day+month
+    # (e.g., Vision OCR 'Ngày sinh: 31 tháng 7' or prompt 'sinh ngày 31/7'), synthesize full DD/MM/YYYY!
+    if not parsed.get("birth_date") and parsed.get("birth_year"):
+        partial_dm: Optional[tuple[int, int]] = None
+        dob_sources = (prompt, vision_extracted_text, attached_file_text or "") + (
+            () if pivoted_to_new_person else (dossier_blob,)
+        )
+        for src_txt in dob_sources:
+            partial_dm = _extract_partial_day_month(src_txt)
+            if partial_dm:
+                break
+        if partial_dm:
+            parsed["birth_date"] = f"{partial_dm[0]:02d}/{partial_dm[1]:02d}/{int(parsed['birth_year'])}"
 
     # Final consistency lock: whenever exact full DOB is present, birth_year MUST match its year
     if parsed.get("birth_date"):

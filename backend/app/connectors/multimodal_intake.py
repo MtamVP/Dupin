@@ -219,9 +219,18 @@ def extract_image_exif_metadata(image_b64: str) -> dict[str, Any]:
     return meta
 
 
-def build_imint_vision_prompt(user_prompt: str) -> str:
+def build_imint_vision_prompt(user_prompt: str, dossier_context: str = "") -> str:
     """Construct a structured Visual OSINT (OCR + Uniform/Badge IMINT + Street/Signage GEOINT) prompt."""
     ctx_line = user_prompt.strip() or "Phân tích toàn diện ảnh này để tìm danh tính, trường học, cơ quan và địa điểm."
+    dossier_block = ""
+    if dossier_context and dossier_context.strip():
+        dossier_block = (
+            "\nThông tin đã xác nhận sẵn trong Hồ sơ (Ground Truth hiện có):\n"
+            f"{dossier_context.strip()[:600]}\n"
+            "Lưu ý đối chiếu: Nếu ảnh chỉ hiển thị Ngày/Tháng sinh (ví dụ '31 tháng 7') mà Hồ sơ đã có sẵn Năm sinh "
+            "(ví dụ '2007'), hãy ghi rõ ngày/tháng đọc được từ ảnh và ghép thành Ngày sinh đầy đủ DD/MM/YYYY ở mục 4. "
+            "Bỏ qua các tab trình duyệt/taskbar không liên quan đến mục tiêu.\n"
+        )
     return (
         "Bạn là chuyên gia Visual OSINT (OCR + IMINT + GEOINT). Hãy phân tích kỹ bức ảnh này theo 4 nhóm:\n"
         "1. [OCR Văn bản / Thẻ / Bảng danh sách]: Đọc chính xác mọi chữ xuất hiện (Họ tên, MSSV, CCCD, SBD, Ngày sinh, "
@@ -232,10 +241,11 @@ def build_imint_vision_prompt(user_prompt: str) -> str:
         "backdrop sự kiện/hội trường, kiến trúc đặc trưng để khoanh vùng tỉnh/thành phố hoặc cơ sở trường.\n"
         "4. [Tóm tắt Trường Chuẩn Hóa]: Ở cuối câu trả lời, nếu xác định được thông tin nào, hãy ghi rõ theo từng dòng:\n"
         "Họ và tên: <tên nếu thấy>\n"
-        "Năm sinh: <năm hoặc ngày sinh nếu thấy>\n"
+        "Ngày sinh: <DD/MM/YYYY nếu đủ hoặc ghép với năm sinh từ Hồ sơ; nếu chỉ có năm thì ghi YYYY>\n"
         "Đơn vị công tác: <tên trường / công ty từ chữ, logo hoặc đồng phục>\n"
         "Địa điểm: <tỉnh/thành phố hoặc địa chỉ từ biển hiệu/biển số>\n"
         "Điện thoại: <số điện thoại nếu thấy>\n"
+        f"{dossier_block}"
         f"Yêu cầu bổ sung từ người dùng: {ctx_line}"
     )
 

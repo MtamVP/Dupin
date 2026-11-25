@@ -172,3 +172,40 @@ async def test_layer1_conversational_wrapper_replaced_by_vision_section4_without
         assert ctx.parsed["target_name"] == "Trần Gia Mẫu"
         assert all("google drive" not in o.lower() and "chương 8" not in o.lower() for o in ctx.parsed["organizations"])
         assert any("rmit" in o.lower() for o in ctx.parsed["organizations"])
+
+
+@pytest.mark.asyncio
+async def test_layer1_combines_dossier_birth_year_with_vision_partial_day_month() -> None:
+    """When Dossier already has 'Năm sinh: 2007' and Vision OCR reads 'Ngày sinh: 31 tháng 7',
+    Layer 1 must hydrate birth_year=2007 and synthesize full birth_date='31/07/2007'.
+    """
+    vision_like_text = (
+        "1. [OCR Văn bản]\n"
+        "Họ và tên: Trần Gia Mẫu\n"
+        "Ngày sinh: 31 tháng 7\n"
+        "4. [Tóm tắt Trường Chuẩn Hóa]\n"
+        "Họ và tên: Trần Gia Mẫu\n"
+        "Năm sinh: 31 tháng 7 (Chưa rõ năm sinh)\n"
+        "Đơn vị công tác: RMIT Vietnam\n"
+        "Địa điểm: Thành phố Hồ Chí Minh\n"
+    )
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        store = GraphStore(db_path=Path(tmpdir) / "mm_dob.db")
+        ws = store.create_workspace(SimpleNamespace(name="DOB Synthesis Test", description=""))
+        store.add_dossier_item(ws.id, "Họ và tên", "Trần Gia Mẫu", "")
+        store.add_dossier_item(ws.id, "Năm sinh", "2007", "")
+
+        ctx = await run_layer1_intake(
+            store=store,
+            workspace_id=ws.id,
+            prompt="thông tin của Mẫu nè",
+            attached_file_text=vision_like_text,
+        )
+        assert ctx.parsed["target_name"] == "Trần Gia Mẫu"
+        assert ctx.parsed["birth_year"] == 2007
+        assert ctx.parsed["birth_date"] == "31/07/2007"
+        assert "2007" not in ctx.parsed["keywords"]
+
+        v_prompt = build_imint_vision_prompt("xem ảnh", dossier_context="Họ và tên: Trần Gia Mẫu\nNăm sinh: 2007")
+        assert "Năm sinh: 2007" in v_prompt
+        assert "31/07/2007" in v_prompt or "DD/MM/YYYY" in v_prompt
