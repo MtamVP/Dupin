@@ -1068,6 +1068,7 @@ async def run_layer1_intake(
 
     # Vision OCR / IMINT (Uniforms, Badges, Signage, License Plates) + Local EXIF/GPS Metadata Extraction
     vision_extracted_text = ""
+    vision_error_msg = ""
     exif_meta: dict[str, Any] = {}
     if image_b64:
         from app.connectors.multimodal_intake import build_imint_vision_prompt, extract_image_exif_metadata
@@ -1090,25 +1091,51 @@ async def run_layer1_intake(
                     if v_key:
                         tried_v_ids.add(v_key["id"])
                     v_api_key = v_key["api_key"] if v_key else (settings.gemini_api_key if v_attempt == 0 else "")
-                    v_model = model_override or (
+                    v_primary_model = model_override or (
                         v_key["model"] if (v_key and v_key.get("model")) else settings.gemini_model
                     )
                     if not v_api_key:
                         break
-                    try:
-                        vision_extracted_text = await GeminiProvider(v_api_key, v_model).analyze_image_and_text(
-                            v_prompt, image_b64, mime_type=image_mime, client=client
+                    v_model_chain = list(
+                        dict.fromkeys(
+                            m
+                            for m in (
+                                v_primary_model,
+                                "gemini-3.8-flash",
+                                "gemini-3.6-flash",
+                                "gemini-3.5-flash-lite",
+                                "gemini-3.1-flash-lite",
+                                "gemini-2.5-flash",
+                            )
+                            if m
                         )
+                    )
+                    rotate_v_key = False
+                    for vm in v_model_chain:
+                        try:
+                            vision_extracted_text = await GeminiProvider(
+                                v_api_key, vm, timeout=45.0
+                            ).analyze_image_and_text(
+                                v_prompt, image_b64, mime_type=image_mime, client=client
+                            )
+                            if vision_extracted_text:
+                                vision_error_msg = ""
+                                break
+                        except httpx.HTTPStatusError as exc:
+                            code = exc.response.status_code
+                            vision_error_msg = f"HTTP {code} ({vm})"
+                            if code in (400, 404, 503):
+                                continue
+                            if v_key:
+                                v_pool.report_key_error(v_key["id"], is_rate_limit=(code == 429))
+                            rotate_v_key = True
+                            break
+                        except Exception as exc:
+                            vision_error_msg = f"{type(exc).__name__} ({vm})"
+                            continue
+                    if vision_extracted_text or not rotate_v_key:
                         if vision_extracted_text:
                             break
-                    except httpx.HTTPStatusError as exc:
-                        if v_key:
-                            v_pool.report_key_error(v_key["id"], is_rate_limit=(exc.response.status_code == 429))
-                        continue
-                    except Exception:
-                        if v_key:
-                            v_pool.report_key_error(v_key["id"], is_rate_limit=False)
-                        continue
             if not vision_extracted_text and (
                 settings.llm_provider == "ollama"
                 or v_local_cfg.active_mode in ("local_only", "ollama_local")
@@ -1117,7 +1144,8 @@ async def run_layer1_intake(
                     v_local_cfg.ollama_base_url or settings.ollama_base_url,
                     v_local_cfg.ollama_model or settings.ollama_model,
                 ).analyze_image_and_text(v_prompt, image_b64, mime_type=image_mime, client=client)
-        except Exception:
+        except Exception as exc:
+            vision_error_msg = f"{type(exc).__name__}"
             vision_extracted_text = ""
         if exif_meta.get("summary_text"):
             vision_extracted_text = (
@@ -1532,13 +1560,25 @@ async def run_layer1_intake(
                     ):
                         parsed["locations"].append(c_val_str)
                 elif c.key == "birth_date" and not parsed["birth_date"]:
-                    ndob, nyear = _normalize_dob_safe(str(c.value))
-                    if ndob:
-                        parsed["birth_date"] = ndob
-                        if not parsed["birth_year"] and nyear:
-                            parsed["birth_year"] = nyear
+                    # Only hydrate full DOB from GraphStore when it was user-verified (Dossier/prompt)
+                    # so unverified web-scraped PDFs for homonyms never hijack Ground Truth DOB!
+                    is_verified_dob = (
+                        str(c.source_url or "") in ("manual://user_verified", "user://prompt")
+                        or float(c.confidence or 0.0) >= 0.95
+                    )
+                    if is_verified_dob:
+                        ndob, nyear = _normalize_dob_safe(str(c.value))
+                        if ndob:
+                            parsed["birth_date"] = ndob
+                            if not parsed["birth_year"] and nyear:
+                                parsed["birth_year"] = nyear
                 elif c.key == "associated_year" and not parsed["birth_year"] and str(c.value).isdigit():
-                    parsed["birth_year"] = int(c.value)
+                    is_verified_yr = (
+                        str(c.source_url or "") in ("manual://user_verified", "user://prompt")
+                        or float(c.confidence or 0.0) >= 0.95
+                    )
+                    if is_verified_yr:
+                        parsed["birth_year"] = int(c.value)
                 elif c.polarity == "NEGATIVE" and str(c.value) not in parsed["negative_keywords"]:
                     parsed["negative_keywords"].append(str(c.value))
 
@@ -1568,6 +1608,8 @@ async def run_layer1_intake(
     parsed["phone_candidates"] = phone_candidates
     if exif_meta.get("has_exif"):
         parsed["image_exif"] = exif_meta
+    if image_b64 and not vision_extracted_text and vision_error_msg:
+        parsed["vision_error"] = vision_error_msg
 
     from urllib.parse import unquote
 

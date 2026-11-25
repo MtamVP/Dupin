@@ -203,6 +203,11 @@ async def run_layer5_synthesis(
     lines: list[str] = []
     if ctx.vision_extracted_text:
         lines.append(f"**Phân tích từ ảnh chụp bạn gửi (Vision OCR):**\n{ctx.vision_extracted_text}")
+    elif parsed.get("vision_error"):
+        lines.append(
+            f"**Cảnh báo Vision OCR:** Không thể đọc ảnh đính kèm do model phản hồi lỗi (`{parsed['vision_error']}`). "
+            "Bạn có thể thử gửi lại ảnh hoặc chuyển model ở thanh chat."
+        )
     if google_ai_summary:
         lines.append(google_ai_summary)
     else:
