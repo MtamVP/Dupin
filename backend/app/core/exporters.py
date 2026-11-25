@@ -100,6 +100,7 @@ async def collect_verified_dossier_deep_excerpts(
     dossier_items: list[dict[str, Any]],
     timeout: float = 8.0,
     client: Optional[httpx.AsyncClient] = None,
+    db_path: Optional[Any] = None,
 ) -> list[dict[str, Any]]:
     """Deep-read all confirmed PDF, XLSX, Scribd, and Studocu URLs in the user's Verified Dossier."""
     target_terms: list[str] = []
@@ -136,7 +137,9 @@ async def collect_verified_dossier_deep_excerpts(
     async def _inspect_one(label: str, url: str) -> Optional[dict[str, Any]]:
         try:
             if is_inspectable_document_url(url):
-                res = await fetch_and_inspect_document(url, target_terms=target_terms, timeout=timeout, client=client)
+                res = await fetch_and_inspect_document(
+                    url, target_terms=target_terms, timeout=timeout, client=client, db_path=db_path
+                )
                 if res.get("ok"):
                     return {
                         "title": label[:180],

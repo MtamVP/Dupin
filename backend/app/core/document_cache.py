@@ -346,6 +346,57 @@ class DocumentCache:
                 (uh, url.strip(), content_sha256, etag or "", int(http_status), now, now + ttl_seconds),
             )
 
+    def get_best_snapshot_entry(self, url: str, query_terms: list[str]) -> Optional[dict[str, Any]]:
+        """Return the best cached entry for Local Evidence Snapshot (falling back to child vision_ocr rows for portal pages)."""
+        entry = self.get_by_url(url, allow_stale=True)
+        clean_terms = [t.strip() for t in query_terms if t and len(t.strip()) >= 2]
+
+        def _has_term_hit(text: str) -> bool:
+            if not clean_terms or not text:
+                return False
+            low = text.lower()
+            norm = normalize_text(text)
+            return any((t.lower() in low) or (normalize_text(t) in norm) for t in clean_terms)
+
+        if entry is not None and (entry["doc_type"] != "html_table" or _has_term_hit(entry["extracted_text"])):
+            return entry
+
+        # If this URL is a portal HTML page whose roster lives in cached class-roster OCR images, surface the matching OCR table!
+        canon_parent = canonicalize_url(url)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT u.url_hash, u.url, u.content_sha256, u.etag, u.http_status,
+                       u.created_at AS url_created_at, u.expires_at,
+                       c.doc_type, c.extracted_text, c.metadata_json
+                FROM document_url_cache u
+                JOIN content_parse_cache c ON u.content_sha256 = c.content_sha256
+                WHERE c.doc_type = 'vision_ocr'
+                """
+            ).fetchall()
+        for r in rows:
+            try:
+                meta = json.loads(r["metadata_json"] or "{}")
+            except Exception:
+                meta = {}
+            if canonicalize_url(str(meta.get("parent_portal_url") or "")) != canon_parent:
+                continue
+            if _has_term_hit(r["extracted_text"]):
+                return {
+                    "url_hash": r["url_hash"],
+                    "url": r["url"],
+                    "content_sha256": r["content_sha256"],
+                    "etag": r["etag"] or "",
+                    "http_status": int(r["http_status"]),
+                    "doc_type": r["doc_type"],
+                    "extracted_text": r["extracted_text"],
+                    "metadata": meta,
+                    "is_stale": float(r["expires_at"]) < time.time(),
+                    "created_at": float(r["url_created_at"]),
+                    "expires_at": float(r["expires_at"]),
+                }
+        return entry
+
     def stats(self) -> dict[str, Any]:
         with self._connect() as conn:
             url_cnt = conn.execute("SELECT COUNT(*) FROM document_url_cache").fetchone()[0]

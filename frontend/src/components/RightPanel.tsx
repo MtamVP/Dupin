@@ -159,6 +159,10 @@ export function RightPanel({
           scanned_pdf: res.scanned_pages_detected,
           pdf_excerpts: res.excerpts,
         })
+        api
+          .getDocumentSnapshot(inspectedSource.url, targetTerms, 10)
+          .then((snap) => setLocalSnapshot(snap))
+          .catch(() => undefined)
       }
     } catch (e) {
       setInspectError(e instanceof Error ? e.message : t.inspectDocErrorFallback)

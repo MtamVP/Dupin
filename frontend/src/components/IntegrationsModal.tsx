@@ -44,14 +44,22 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
   const [saveMsg, setSaveMsg] = useState('')
   const [mcpTestMsg, setMcpTestMsg] = useState('')
   const [copiedId, setCopiedId] = useState('')
+  const [cacheStats, setCacheStats] = useState<{
+    url_entries: number
+    unique_contents: number
+    by_doc_type: Record<string, number>
+    total_cached_chars: number
+  } | null>(null)
+  const [cacheMsg, setCacheMsg] = useState('')
 
   async function refreshAll() {
-    const [kRes, lRes, pRes, mRes, aRes] = await Promise.all([
+    const [kRes, lRes, pRes, mRes, aRes, cRes] = await Promise.all([
       api.listKeys(),
       api.getLocalHost(),
       api.listPlugins(),
       api.getMcpConfig(),
       api.getPipelineArchitecture().catch(() => null),
+      api.getDocumentCacheStats().catch(() => null),
     ])
     setKeys(kRes.keys || [])
     setLocalCfg(lRes)
@@ -59,6 +67,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
     onPluginsUpdated?.(pRes.plugins || [])
     setMcpCfg(mRes)
     if (aRes) setArchInfo(aRes)
+    if (cRes) setCacheStats(cRes)
   }
 
   useEffect(() => {
@@ -473,6 +482,54 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                 >
                   {t.saveLocalHostBtn}
                 </button>
+              </div>
+
+              <div
+                className="mt-2 rounded-xl border p-3"
+                style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-medium" style={{ color: 'var(--ink)' }}>
+                      {lang === 'vi'
+                        ? 'Bộ nhớ đệm Tài liệu & OCR (Persistent Cache)'
+                        : 'Persistent Document & OCR Cache'}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                      {cacheStats
+                        ? `${cacheStats.url_entries} URL · ${cacheStats.unique_contents} nội dung (${Math.round(
+                            cacheStats.total_cached_chars / 1024,
+                          )} KB)`
+                        : '0 URL · 0 nội dung'}
+                    </div>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await api.clearDocumentCache()
+                        setCacheMsg(
+                          lang === 'vi'
+                            ? `Đã xóa ${res.deleted_urls} URL / ${res.deleted_contents} nội dung`
+                            : `Cleared ${res.deleted_urls} URLs / ${res.deleted_contents} items`,
+                        )
+                        const fresh = await api.getDocumentCacheStats().catch(() => null)
+                        if (fresh) setCacheStats(fresh)
+                        setTimeout(() => setCacheMsg(''), 3000)
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="h-8 rounded-lg border px-3 text-[11px] font-medium transition hover:border-red-500"
+                    style={{ borderColor: 'var(--border-strong)', color: 'var(--ink)' }}
+                  >
+                    {lang === 'vi' ? 'Xóa bộ nhớ đệm' : 'Clear Cache'}
+                  </button>
+                </div>
+                {cacheMsg && (
+                  <div className="mt-1.5 text-[11px]" style={{ color: 'var(--ok)' }}>
+                    {cacheMsg}
+                  </div>
+                )}
               </div>
             </div>
           )}

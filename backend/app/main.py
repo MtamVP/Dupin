@@ -1005,7 +1005,7 @@ def get_pipeline_architecture() -> dict[str, Any]:
 @app.post("/api/tools/inspect-document")
 async def inspect_public_document(payload: DocumentInspectRequest) -> dict[str, Any]:
     """Download and extract target-matching rows from a public PDF or Excel (XLSX) file."""
-    return await fetch_and_inspect_document(payload.url, payload.target_terms)
+    return await fetch_and_inspect_document(payload.url, payload.target_terms, db_path=store.db_path)
 
 
 @app.post("/api/tools/extract-file")
@@ -1133,7 +1133,7 @@ async def export_workspace_obsidian(
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
     dossier = store.list_dossier_items(workspace_id)
-    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier) if deep_read else []
+    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path) if deep_read else []
     return export_obsidian_markdown(
         snapshot,
         dossier,
@@ -1168,7 +1168,7 @@ async def export_workspace_docx(
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
     dossier = store.list_dossier_items(workspace_id)
-    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier)
+    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
     docx_bytes = export_verified_docx(
         snapshot,
         dossier,
@@ -1194,7 +1194,7 @@ async def export_workspace_pdf(
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
     dossier = store.list_dossier_items(workspace_id)
-    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier)
+    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
     pdf_bytes = export_verified_pdf(
         snapshot,
         dossier,
@@ -1220,7 +1220,7 @@ async def export_workspace_xlsx(
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
     dossier = store.list_dossier_items(workspace_id)
-    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier)
+    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
     xlsx_bytes = export_verified_xlsx(
         snapshot,
         dossier,
@@ -1246,7 +1246,7 @@ async def export_workspace_html(
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
     dossier = store.list_dossier_items(workspace_id)
-    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier)
+    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
     return export_verified_html(
         snapshot,
         dossier,
@@ -1268,7 +1268,7 @@ async def export_workspace_verified_json(
         raise HTTPException(status_code=404, detail="Workspace not found")
     clean = redact_pii if redact else (lambda x: str(x or ""))
     dossier = store.list_dossier_items(workspace_id)
-    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier)
+    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
     return JSONResponse(
         content={
             "workspace_id": workspace_id,
@@ -1315,12 +1315,12 @@ def get_document_evidence_snapshot(
     from app.core.document_cache import DocumentCache, build_evidence_snapshot
 
     cache = DocumentCache(store.db_path)
-    entry = cache.get_by_url(url, allow_stale=True)
+    query_terms = [t.strip() for t in terms.split(",") if t.strip()]
+    entry = cache.get_best_snapshot_entry(url, query_terms)
     wayback_url = f"https://web.archive.org/web/*/{url.strip()}" if url.strip().startswith(("http://", "https://")) else ""
     if entry is None:
         return {"found": False, "url": url, "wayback_url": wayback_url}
 
-    query_terms = [t.strip() for t in terms.split(",") if t.strip()]
     meta = entry.get("metadata") or {}
     snap = build_evidence_snapshot(
         entry["extracted_text"],

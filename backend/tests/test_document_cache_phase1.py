@@ -159,3 +159,44 @@ def test_evidence_snapshot_pins_column_headers_at_deep_row_and_api_endpoints(tmp
     clr = client.delete("/api/cache/document").json()
     assert clr["deleted_urls"] == 1
     assert clr["deleted_contents"] == 1
+
+
+def test_portal_snapshot_falls_back_to_matching_child_vision_ocr_table(tmp_path: Path, monkeypatch) -> None:
+    """When a portal HTML page has no inline names, clicking Trích dẫn surfaces the matching cached vision_ocr class table."""
+    test_store = GraphStore(tmp_path / "phase1_ocr_snap.db")
+    monkeypatch.setattr(main, "store", test_store)
+    client = TestClient(main.app)
+
+    portal_url = "https://school.example.edu.vn/thong-bao/danh-sach-lop-12"
+    img_url = "https://school.example.edu.vn/uploads/12a10.png"
+    cache = DocumentCache(test_store.db_path)
+    cache.put(
+        url=portal_url,
+        content_sha256=hash_bytes(b"portal-html-only-images"),
+        doc_type="html_table",
+        extracted_text="Thông báo danh sách học sinh khối 12 năm học 2024-2025. Xem ảnh bên dưới.",
+        metadata={"title": "Danh sách lớp 12", "image_urls": [img_url]},
+    )
+    ocr_text = (
+        "Lớp | STT | Họ và tên | Ngày sinh\n"
+        "12A10 | 31 | Nguyễn Văn X | 01/02/2007\n"
+        "12A10 | 32 | Trần Gia Mẫu | 04/10/2007\n"
+    )
+    cache.put(
+        url=img_url,
+        content_sha256=hash_bytes(b"fake-png-bytes-12a10"),
+        doc_type="vision_ocr",
+        extracted_text=ocr_text,
+        metadata={"parent_portal_url": portal_url},
+    )
+
+    resp = client.get(
+        "/api/cache/document/snapshot",
+        params={"url": portal_url, "terms": "Trần Gia Mẫu", "window": 10},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["found"] is True
+    assert data["doc_type"] == "vision_ocr"
+    assert data["column_headers"] == ["Lớp", "STT", "Họ và tên", "Ngày sinh"]
+    assert any(ln["is_match"] and "Trần Gia Mẫu" in ln["text"] for ln in data["lines"])
