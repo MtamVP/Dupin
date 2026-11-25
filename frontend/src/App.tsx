@@ -377,6 +377,7 @@ export default function App() {
   const anyWsRunning = useMemo(() => Object.values(runningByWs).some(Boolean), [runningByWs])
   const prevAnyRunningRef = useRef(false)
   const [recentlyDone, setRecentlyDone] = useState(false)
+  const [lightboxImgUrl, setLightboxImgUrl] = useState<string | null>(null)
 
   useEffect(() => {
     if (prevAnyRunningRef.current && !anyWsRunning) {
@@ -1734,22 +1735,22 @@ export default function App() {
                       }}
                     >
                       {previewImgUrl && (
-                        <a
-                          href={previewImgUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block w-fit overflow-hidden border"
+                        <button
+                          type="button"
+                          onClick={() => setLightboxImgUrl(previewImgUrl)}
+                          className="block w-fit cursor-zoom-in overflow-hidden border transition hover:opacity-90"
                           style={{
                             borderColor: 'var(--color-hairline-strong)',
                             borderRadius: 'var(--radius-md)',
                           }}
+                          title={lang === 'vi' ? 'Bấm để phóng to ảnh' : 'Click to enlarge image'}
                         >
                           <img
                             src={previewImgUrl}
                             alt="Uploaded evidence"
                             className="max-h-40 max-w-[260px] object-cover"
                           />
-                        </a>
+                        </button>
                       )}
                       <div className="whitespace-pre-wrap break-words">{msg.content}</div>
                     </div>
@@ -3570,6 +3571,42 @@ export default function App() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {lightboxImgUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxImgUrl(null)}
+        >
+          <div
+            className="relative flex max-h-[90vh] max-w-[92vw] flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex w-full items-center justify-end gap-2">
+              <a
+                href={lightboxImgUrl}
+                download="dupin-evidence.png"
+                className="btn-secondary inline-flex h-8 items-center gap-1.5 px-3 text-xs"
+              >
+                <span>{lang === 'vi' ? 'Tải ảnh' : 'Download'}</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxImgUrl(null)}
+                className="btn-secondary inline-flex h-8 w-8 items-center justify-center"
+                title={lang === 'vi' ? 'Đóng' : 'Close'}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={lightboxImgUrl}
+              alt="Enlarged evidence"
+              className="max-h-[82vh] max-w-[90vw] rounded-lg border object-contain shadow-2xl"
+              style={{ borderColor: 'var(--color-hairline-strong)' }}
+            />
           </div>
         </div>
       )}
