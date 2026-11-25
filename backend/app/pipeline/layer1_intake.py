@@ -1091,10 +1091,23 @@ async def run_layer1_intake(
         "phan tich",
         "tìm thông tin",
         "tim thong tin",
+        "thông tin",
+        "thong tin",
+        "tìm giúp",
+        "tim giup",
+        "tìm người",
+        "tim nguoi",
+        "xem giúp",
+        "xem giup",
+        "hồ sơ của",
+        "ho so cua",
+        "ảnh của",
+        "anh cua",
         "tra cứu",
         "tra cuu",
         "kiểm tra",
         "kiem tra",
+        "check ",
         "ai đây",
         "ai day",
         "analyze ",
@@ -1102,17 +1115,41 @@ async def run_layer1_intake(
         "who is",
         "investigate",
     )
+    _CONVERSATIONAL_SUFFIXES = (" nè", " nha", " nhé", " nhe", " đi", " di", " giúp", " giup", " với", " voi", " ạ")
     for extra_source_text in (vision_extracted_text, attached_file_text or ""):
         if not extra_source_text or not extra_source_text.strip():
             continue
-        extra_parsed = parse_user_prompt(extra_source_text[:3500])
+        # If Vision OCR produced a structured "4. [Tóm tắt Trường Chuẩn Hóa]" section, parse THAT clean section
+        # (plus explicit social handle lines) instead of Section 3's browser-tab/taskbar background noise!
+        parse_slice = extra_source_text[:3500]
+        m_sec4 = re.search(r"(?:4\.\s*\[?Tóm tắt Trường Chuẩn Hóa\]?|Tóm tắt Trường Chuẩn Hóa)(.*)", extra_source_text, flags=re.IGNORECASE | re.DOTALL)
+        if m_sec4:
+            handle_lines = "\n".join(
+                ln.strip()
+                for ln in extra_source_text.splitlines()
+                if re.search(r"\b(?:instagram|github|linkedin|tiktok|twitter|facebook\s*url)\s*:", ln, flags=re.IGNORECASE)
+            )
+            parse_slice = f"{m_sec4.group(1).strip()}\n{handle_lines}".strip()[:2500]
+
+        extra_parsed = parse_user_prompt(parse_slice)
         cur_tname = str(parsed.get("target_name") or "").strip()
         cur_tname_low = cur_tname.lower()
+        # Any lowercase-leading phrase or conversational wrapper ("thông tin của Long nè", "xem ảnh này đi")
+        # is a placeholder wrapper when Vision OCR / uploaded doc yields a proper capitalized full name!
+        is_conversational_wrapper = bool(
+            cur_tname
+            and (
+                cur_tname[0].islower()
+                or cur_tname_low.startswith(_GENERIC_PROMPT_PREFIXES)
+                or any(cur_tname_low.endswith(sfx) for sfx in _CONVERSATIONAL_SUFFIXES)
+                or " của " in cur_tname_low
+            )
+        )
         is_placeholder_target = (
             not cur_tname
             or cur_tname == "Đối tượng chưa rõ tên"
             or len(cur_tname.split()) > 5
-            or cur_tname_low.startswith(_GENERIC_PROMPT_PREFIXES)
+            or is_conversational_wrapper
         )
         ext_tname = str(extra_parsed.get("target_name") or "").strip()
         if (

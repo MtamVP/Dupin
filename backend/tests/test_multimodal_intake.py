@@ -143,3 +143,32 @@ async def test_layer1_intake_hydrates_from_attached_file_without_text_prompt() -
         assert "UEH" in ctx.parsed["organizations"]
         assert "0901234567" in ctx.parsed["phone_candidates"]
         assert "10.776667" in ctx.geo_blob
+
+
+@pytest.mark.asyncio
+async def test_layer1_conversational_wrapper_replaced_by_vision_section4_without_browser_tab_noise() -> None:
+    """Conversational prompt ('thông tin của Long nè') + Vision OCR with browser tabs must extract Section 4 only."""
+    vision_like_text = (
+        "1. [OCR Văn bản]\n"
+        "Họ và tên: Trần Gia Mẫu\n"
+        "Instagram: giamau_dev\n"
+        "3. [Bối cảnh & Địa lý]\n"
+        "Các tab trình duyệt khác trên thanh Taskbar: Ôn Tập Học Máy, Chương 8 - Google Drive, Dupin.\n"
+        "4. [Tóm tắt Trường Chuẩn Hóa]\n"
+        "Họ và tên: Trần Gia Mẫu\n"
+        "Năm sinh: 2007\n"
+        "Đơn vị công tác: RMIT Vietnam / Cựu học sinh THPT Lê Quý Đôn TP. HCM\n"
+        "Địa điểm: Thành phố Hồ Chí Minh\n"
+    )
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        store = GraphStore(db_path=Path(tmpdir) / "mm_conv.db")
+        ws = store.create_workspace(SimpleNamespace(name="Conv Test", description=""))
+        ctx = await run_layer1_intake(
+            store=store,
+            workspace_id=ws.id,
+            prompt="thông tin của Mẫu nè",
+            attached_file_text=vision_like_text,
+        )
+        assert ctx.parsed["target_name"] == "Trần Gia Mẫu"
+        assert all("google drive" not in o.lower() and "chương 8" not in o.lower() for o in ctx.parsed["organizations"])
+        assert any("rmit" in o.lower() for o in ctx.parsed["organizations"])
