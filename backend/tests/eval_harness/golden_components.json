@@ -1,0 +1,176 @@
+{
+  "version": "1.0",
+  "description": "100% synthetic & anonymized Tier 1 Component Replay golden dataset for Dupin v3 CI.",
+  "gatekeeper_cases": [
+    {
+      "id": "GK_01_EXACT_ROSTER_HIT",
+      "category": "exact_positive",
+      "prompt": "Trần Gia Mẫu, 15/05/2007, THPT Ánh Dương",
+      "title": "Danh sách học sinh lớp 12A1 THPT Ánh Dương năm học 2024-2025",
+      "url": "https://thptanhduong.edu.vn/danh-sach-12a1",
+      "snippet": "14 Trần Gia Mẫu 15/05/2007 Nam Kinh TPHCM 12A1 THPT Ánh Dương",
+      "expected_accepted": true
+    },
+    {
+      "id": "GK_02_VALID_GENDER_FOLLOWER",
+      "category": "exact_positive",
+      "prompt": "Lê Minh An, 04/10/2007, THPT Sao Mai",
+      "title": "Danh sách đăng ký thi THPT Sao Mai",
+      "url": "https://thptsaomai.edu.vn/dang-ky-thi",
+      "snippet": "643 Lê Minh An Nam 12A10 644 Phạm Ngọc Bích Nữ 12A10",
+      "expected_accepted": true
+    },
+    {
+      "id": "GK_03_SUFFIX_NICKNAME_REJECT",
+      "category": "homonym_suffix",
+      "prompt": "Nguyễn Văn Mẫu",
+      "title": "Bài viết công khai trên diễn đàn",
+      "url": "https://facebook.com/nguyenvanmauheo",
+      "snippet": "Nguyễn Văn Mẫu Heo bình luận về trò chơi điện tử",
+      "expected_accepted": false,
+      "expected_reason": "suffix_name_mismatch"
+    },
+    {
+      "id": "GK_04_SUFFIX_GIVEN_NAME_REJECT",
+      "category": "homonym_suffix",
+      "prompt": "Trần Minh Như, UEH, 2007",
+      "title": "Trần Minh Như Quỳnh · GitHub",
+      "url": "https://github.com/minhnhuquynh",
+      "snippet": "Trần Minh Như Quỳnh - Backend Intern tại công ty phần mềm",
+      "expected_accepted": false,
+      "expected_reason": "suffix_name_mismatch"
+    },
+    {
+      "id": "GK_05_DOB_MISMATCH_VETO",
+      "category": "homonym_dob",
+      "prompt": "Phạm Việt Anh, 23/03/2007, THCS Bình Minh",
+      "title": "Danh sách trúng tuyển NV1",
+      "url": "https://scribd.com/document/999001/danh-sach-nv1",
+      "snippet": "174 PHẠM VIỆT ANH 01/04/2005 Kinh THPT Chợ Lớn 7340404 Quản trị nhân lực",
+      "expected_accepted": false,
+      "expected_reason": "dob_mismatch_veto"
+    },
+    {
+      "id": "GK_06_OLD_GENERATION_DOB_VETO",
+      "category": "homonym_dob",
+      "prompt": "Phạm Việt Anh, 23/03/2007, UEH",
+      "title": "Danh sách học phí khóa cũ",
+      "url": "https://scribd.com/document/999002/hoc-phi",
+      "snippet": "1364 1581520018 Phạm Việt Anh 20/08/1997 D10KTDT 11,900,000",
+      "expected_accepted": false,
+      "expected_reason": "dob_mismatch_veto"
+    },
+    {
+      "id": "GK_07_SENIORITY_VETO_PROFESSOR",
+      "category": "homonym_seniority",
+      "prompt": "Đỗ Quốc Bảo, 2007, ĐH Bách Khoa",
+      "title": "Hội đồng khoa học - PGS.TS Đỗ Quốc Bảo",
+      "url": "https://univ.example.edu.vn/hoi-dong-khoa-hoc",
+      "snippet": "PGS.TS Đỗ Quốc Bảo, Trưởng khoa Cơ khí với 25 năm giảng dạy",
+      "expected_accepted": false,
+      "expected_reason": "temporal_seniority_veto"
+    },
+    {
+      "id": "GK_08_GRADE_AGE_IMPOSSIBILITY",
+      "category": "homonym_grade_age",
+      "prompt": "Võ Thanh Hà, 2007, THPT Ánh Dương",
+      "title": "Danh sách học sinh lớp 12 năm học 2018-2019",
+      "url": "https://thptanhduong.edu.vn/ds-12-2018-2019",
+      "snippet": "Võ Thanh Hà học sinh lớp 12A3 năm học 2018-2019 THPT Ánh Dương",
+      "expected_accepted": false,
+      "expected_reason": "temporal_grade_age_veto"
+    },
+    {
+      "id": "GK_09_NEGATIVE_KEYWORD_VETO",
+      "category": "negative_veto",
+      "prompt": "Phạm Việt Anh, 2007, UEH, -AlphaCorp",
+      "title": "Phạm Việt Anh - Graduate Trainee at AlphaCorp",
+      "url": "https://vn.linkedin.com/in/pham-viet-anh-alphacorp",
+      "snippet": "Phạm Việt Anh works as Process Engineer at AlphaCorp Vietnam",
+      "expected_accepted": false,
+      "expected_reason": "negative_veto"
+    },
+    {
+      "id": "GK_10_MAJOR_CODE_NOT_STUDENT_ID",
+      "category": "major_code_noise",
+      "prompt": "Phạm Việt Anh, 23/03/2007, UEH",
+      "title": "Điểm chuẩn ngành Quản trị nhân lực mã 7340404 năm 2025",
+      "url": "https://diemchuan.example.vn/nganh-7340404",
+      "snippet": "Mã ngành 7340404 Quản trị nhân lực điểm chuẩn 24.90 tại các trường đại học",
+      "expected_accepted": false,
+      "expected_reason": "no_target_match"
+    },
+    {
+      "id": "GK_11_UNRELATED_NEGATIVE_CASE",
+      "category": "negative_case",
+      "prompt": "Bùi Nhật Quang, 12/08/2006, UIT",
+      "title": "Tin tức công nghệ thông tin mới nhất hôm nay",
+      "url": "https://news.example.vn/cong-nghe-thong-tin",
+      "snippet": "Thị trường bán dẫn toàn cầu tăng trưởng mạnh trong quý 4",
+      "expected_accepted": false,
+      "expected_reason": "no_target_match"
+    },
+    {
+      "id": "GK_12_STUDENT_ID_EXACT_MATCH",
+      "category": "exact_positive",
+      "prompt": "Phạm Việt Anh, 31251029991, UEH, 23/03/2007",
+      "title": "Kết quả xét chuẩn đầu ra tiếng Anh Khóa 51ĐHCQ UEH",
+      "url": "https://daotao.ueh.edu.vn/chuan-dau-ra-k51.pdf",
+      "snippet": "656 PHẠM VIỆT ANH 23/03/2007 Nữ 31251029991 IELTS 7.0 7340404 Quản trị nhân lực",
+      "expected_accepted": true
+    },
+    {
+      "id": "GK_13_SPLIT_ORG_DISJOINT_STAGE_THCS",
+      "category": "disjoint_stage",
+      "prompt": "Lê Minh An, 04/10/2007, THPT Sao Mai, THCS Bình Minh",
+      "title": "Danh sách lớp khối 8 năm học 2020-2021 - THCS Bình Minh",
+      "url": "https://thcsbinhminh.hcm.edu.vn/danh-sach-khoi-8",
+      "snippet": "312 Lê Minh. An. 04/10/2007 Kinh TPHCM 8A5 THCS Bình Minh",
+      "expected_accepted": true
+    },
+    {
+      "id": "GK_14_UNRELATED_ESSAY_SPAM",
+      "category": "negative_case",
+      "prompt": "Trần Gia Mẫu, 15/05/2007, THPT Ánh Dương",
+      "title": "Bài văn mẫu phân tích tác phẩm văn học lớp 12",
+      "url": "https://vanmau.example.vn/bai-van-lop-12",
+      "snippet": "Tuyển tập bài văn mẫu nghị luận xã hội hay nhất dành cho học sinh lớp 12",
+      "expected_accepted": false,
+      "expected_reason": "no_target_match"
+    }
+  ],
+  "anchor_decoder_cases": [
+    {
+      "id": "ANC_01_UEH_SID_AND_IGNORE_MAJOR_CODE",
+      "text": "656 PHẠM VIỆT ANH 23/03/2007 Nữ 31251029991 IELTS 7.0 7340404 Quản trị nhân lực",
+      "must_include_sids": ["31251029991"],
+      "must_exclude_sids": ["7340404"]
+    },
+    {
+      "id": "ANC_02_HCMUT_7DIGIT_SID_KEEP",
+      "text": "MSSV 2550999 sinh viên Bách Khoa TP.HCM khóa K25",
+      "must_include_sids": ["2550999"],
+      "must_exclude_sids": []
+    },
+    {
+      "id": "ANC_03_PHONE_NOT_STUDENT_ID",
+      "text": "Liên hệ 0901234567 hoặc email an.22520123@gm.uit.edu.vn",
+      "must_include_sids": ["22520123"],
+      "must_exclude_sids": ["0901234567"]
+    }
+  ],
+  "critic_grounding_cases": [
+    {
+      "id": "CRITIC_01_VERBATIM_GROUNDED",
+      "source_text": "Danh sách sinh viên UEH khóa 51: Phạm Việt Anh, sinh ngày 23/03/2007, MSSV 31251029991, đạt IELTS 7.0.",
+      "claim_quote": "Phạm Việt Anh, sinh ngày 23/03/2007, MSSV 31251029991",
+      "expected_verified": true
+    },
+    {
+      "id": "CRITIC_02_HALLUCINATED_QUOTE",
+      "source_text": "Danh sách sinh viên UEH khóa 51: Phạm Việt Anh, sinh ngày 23/03/2007.",
+      "claim_quote": "Giám đốc điều hành tại Tập đoàn XYZ từ năm 2015",
+      "expected_verified": false
+    }
+  ]
+}
