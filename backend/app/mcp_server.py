@@ -156,6 +156,42 @@ MCP_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "dupin_plan_selectivity_queries",
+        "description": "Dupin v3 Dynamic Selectivity-First & Disjoint-Context query planner (Tier 0/1/2 + List-emitting vs Profile-emitting + Partial-Name classification).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string"},
+            },
+            "required": ["prompt"],
+        },
+    },
+    {
+        "name": "dupin_read_doc_cached",
+        "description": "Dupin v3 2-table cached deep document reader (PDF/XLSX/HTML/OCR) with 503/403 stale fallback and Local Evidence Snapshot (±10 lines + pinned column headers).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "target_terms": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["url"],
+        },
+    },
+    {
+        "name": "dupin_search_wayback_cdx",
+        "description": "Dupin v3 general-purpose Wayback Machine CDX archival prefix search for recovering historical/deleted public URLs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url_or_domain": {"type": "string"},
+                "from_year": {"type": "integer"},
+                "to_year": {"type": "integer"},
+            },
+            "required": ["url_or_domain"],
+        },
+    },
 ]
 
 
@@ -393,6 +429,49 @@ async def handle_mcp_request(request: dict[str, Any], store: GraphStore) -> dict
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]},
+            }
+
+        if tool_name == "dupin_plan_selectivity_queries":
+            from dataclasses import asdict
+            from app.core.anchor_decoder import decode_high_entropy_anchors
+            from app.pipeline.layer1_intake import parse_user_prompt
+            from app.pipeline.query_planner import build_selectivity_query_plan
+
+            parsed = parse_user_prompt(args["prompt"])
+            anchors = decode_high_entropy_anchors(args["prompt"])
+            plan = build_selectivity_query_plan(parsed, anchors)
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": json.dumps(asdict(plan), ensure_ascii=False)}]},
+            }
+
+        if tool_name == "dupin_read_doc_cached":
+            from app.connectors.document_reader import fetch_and_inspect_document
+
+            res = await fetch_and_inspect_document(
+                args["url"],
+                target_terms=args.get("target_terms") or [],
+                db_path=store.db_path,
+            )
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}]},
+            }
+
+        if tool_name == "dupin_search_wayback_cdx":
+            from app.pipeline.agentic_harness import search_wayback_cdx_prefix
+
+            res = await search_wayback_cdx_prefix(
+                args["url_or_domain"],
+                from_year=args.get("from_year"),
+                to_year=args.get("to_year"),
+            )
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}]},
             }
 
         return {

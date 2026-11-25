@@ -938,12 +938,18 @@ def extract_roster_candidates_from_excerpts(
         if not line:
             continue
 
-        # Find the capitalized name span in this row that contains the partial target name
+        # Find the capitalized name span in this row that matches the partial target name
+        # using structured matching (Type A Surname+Given, Type B Middle+Given, and AMBIGUOUS_SURNAME_MIDDLE union!)
+        from app.pipeline.query_planner import match_candidate_name_structured
+
         best_full_name = ""
         for m in _ROSTER_FULLNAME_RE.finditer(line):
             cand = m.group(1).strip()
             cand_norm = normalize_text(cand)
-            if partial_norm in cand_norm and len(cand.split()) >= 2:
+            if len(cand.split()) >= 2 and (
+                partial_norm in cand_norm
+                or match_candidate_name_structured(cand, partial_name)["matched"]
+            ):
                 if len(cand) > len(best_full_name):
                     best_full_name = cand
 

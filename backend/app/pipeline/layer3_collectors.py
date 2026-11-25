@@ -193,8 +193,19 @@ async def run_layer3_collectors(
     target_name = ctx.target_name
     region = ctx.region
 
+    from app.pipeline.query_planner import build_selectivity_query_plan
+
+    selectivity_plan = build_selectivity_query_plan(parsed, anchors, ctx.phone_candidates)
+    base_intersections = build_intersection_queries(parsed, phone_candidates=ctx.phone_candidates)
+    merged_intersections: list[dict[str, str]] = []
+    seen_iq: set[str] = set()
+    for q_obj in base_intersections + selectivity_plan.ordered_queries:
+        if q_obj["query"] not in seen_iq:
+            seen_iq.add(q_obj["query"])
+            merged_intersections.append(q_obj)
+
     bundle = CollectionBundle(
-        intersection_queries=build_intersection_queries(parsed, phone_candidates=ctx.phone_candidates),
+        intersection_queries=merged_intersections,
         mirror_queries=build_mirror_pivot_queries(parsed, anchors, region=region),
     )
 
@@ -383,7 +394,22 @@ async def run_layer3_collectors(
         for al in parsed.get("aliases", [])[:2]:
             seed_events.append(OSINTEvent(event_type="HANDLE_FOUND", value=al, source_plugin="layer1_intake"))
         for em in anchors.get("emails", [])[:2]:
-            seed_events.append(OSINTEvent(event_type="EMAIL_FOUND", value=em["email"], source_plugin="anchor_decoder"))
+            email_val = str(em.get("email") or "").strip()
+            dom_val = str(em.get("domain") or "").lower()
+            seed_events.append(OSINTEvent(event_type="EMAIL_FOUND", value=email_val, source_plugin="anchor_decoder"))
+            # Auto-trigger Sherlock/Maigret v2 on non-generic personal email local-parts (skip numeric-only IDs)
+            local_p = str(em.get("local_part") or "").strip()
+            if (
+                local_p
+                and len(local_p) >= 4
+                and not local_p.isdigit()
+                and not any(ch.isdigit() for ch in local_p[-5:])
+                and local_p.lower() not in {a.lower() for a in parsed.get("aliases", [])}
+            ):
+                seed_events.append(OSINTEvent(event_type="HANDLE_FOUND", value=local_p, source_plugin="auto_email_pivot"))
+            # Skip redundant institutional domain recon for huge student mail domains (focus on personal traces)
+            if dom_val.endswith(".edu.vn") and ("st." in dom_val or "gm." in dom_val or "sis." in dom_val):
+                bb.log("PluginBus", "SKIP_INSTITUTIONAL_INFRA", f"Ưu tiên dấu vết cá nhân thay vì quét lặp hạ tầng {dom_val}")
 
     if seed_events:
         bus = PluginRegistry().create_event_bus()
