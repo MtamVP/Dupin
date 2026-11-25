@@ -604,6 +604,9 @@ def _clean_org_and_extract_major(raw_org: str) -> tuple[list[str], list[str]]:
     candidates_raw.extend(paren_orgs)
     for cand in candidates_raw:
         c = _NL_CLAUSE_PREFIX_STRIP_RE.sub("", cand).strip(" ,;.-")
+        # Normalize redundant "Trường THPT ..." -> "THPT ..." and "TP. HCM" -> "TP.HCM" for cleaner search queries
+        c = re.sub(r"^Trường\s+(?=(?:THPT|THCS|Tiểu\s+học|Cao\s+đẳng|Trung\s+cấp)\b)", "", c, flags=re.IGNORECASE)
+        c = re.sub(r"\bTP\.\s+HCM\b", "TP.HCM", c, flags=re.IGNORECASE).strip(" ,;.-")
         if 2 <= len(c) <= 55 and not any(ch in c for ch in ("#", "[", "]", ":", ")")):
             if not any(normalize_text(c) == normalize_text(x) for x in out_orgs):
                 out_orgs.append(c)

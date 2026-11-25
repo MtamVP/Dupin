@@ -325,6 +325,27 @@ def test_cross_row_dob_veto_long_org_split_and_disambiguation_filter() -> None:
     )
     assert ok_real is True and score_real >= 7
 
+    # Split-column false positive ("Mẫu. 06/11/2007 ... Minh. 31/07/2007") must be rejected!
+    ok_split_fp, _, _ = score_source_relevance(
+        "Mẫu. 06/11/2007 CCQ2518C. 24 |2125180099 Huỳnh Đức. Minh. 31/07/2007 CCQ2518C",
+        "https://ddt.hitu.edu.vn/download.php?id=5046",
+        parsed,
+    )
+    assert ok_split_fp is False
+
+    # Real org article (Name + THPT Lê Quý Đôn) must outrank bare-year Studocu homonym (Name + 2007)!
+    ok_org_art, score_org_art, _ = score_source_relevance(
+        "Trần Gia Mẫu, lớp 12A3 Trường THPT Lê Quý Đôn, TP.HCM cho biết.",
+        "https://tuoitre.vn/du-an-khat-vong-thong-nhat.htm",
+        parsed,
+    )
+    ok_bare_yr, score_bare_yr, _ = score_source_relevance(
+        "1334 11230351 TRẦN GIA MẪU AEP1334 ... 2007 LƯƠNG PHƯƠNG THẢO",
+        "https://www.studocu.vn/vn/document/neu/aep/145767867",
+        parsed,
+    )
+    assert ok_org_art is True and score_org_art > score_bare_yr
+
     # 3. Co-Steer disambiguation must suggest distinctive acronym ('AEP'), never generic 'DANH'
     cards = build_disambiguation_cards(
         parsed,

@@ -286,17 +286,39 @@ def _evaluate_relevance_detailed(
         .lower(),
     )
     proximal_dob_hit = False
-    if exact_dob_hit and name_hit and len(name_parts) >= 2:
+    given_proximal_dob_hit = False
+    if exact_dob_hit and len(name_parts) >= 2:
         dob_raw = str(parsed.get("birth_date") or "").strip()
         m_t = re.match(r"^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$", dob_raw)
         if m_t:
             td, tm, ty = int(m_t.group(1)), int(m_t.group(2)), m_t.group(3)
             prox_dob_re = re.compile(rf"\b0?{td}[/\-\.]0?{tm}[/\-\.]{ty}\b")
-            for nm in re.finditer(rf"\b{'\\s+'.join(re.escape(w) for w in name_parts)}\b", norm_for_prox):
-                win = norm_for_prox[max(0, nm.start() - 25) : nm.end() + 55]
-                if prox_dob_re.search(win):
-                    proximal_dob_hit = True
-                    break
+            if name_hit:
+                for nm in re.finditer(rf"\b{'\\s+'.join(re.escape(w) for w in name_parts)}\b", norm_for_prox):
+                    win = norm_for_prox[max(0, nm.start() - 25) : nm.end() + 55]
+                    if prox_dob_re.search(win):
+                        proximal_dob_hit = True
+                        break
+            else:
+                # Split-column PDF roster check (e.g. "Long 31/07/2007" vs false cross-row "Long. 06/11/2007 ... Minh. 31/07/2007"):
+                # Verify the given name itself sits right next to target's DOB, and veto if every occurrence
+                # of given_name is followed by a DIFFERENT DOB while target's DOB belongs to another row!
+                given_tok = name_parts[-1]
+                given_matches = list(re.finditer(rf"\b{re.escape(given_tok)}\b", norm_for_prox))
+                given_conflict_dobs: list[tuple[int, int, int]] = []
+                for gm in given_matches:
+                    win = norm_for_prox[gm.end() : gm.end() + 28]
+                    if prox_dob_re.search(win):
+                        given_proximal_dob_hit = True
+                        break
+                    m_other = re.search(r"\b(\d{1,2})[/\-\.](\d{1,2})[/\-\.]((?:19|20)\d{2})\b", win)
+                    if m_other:
+                        od, om, oy = int(m_other.group(1)), int(m_other.group(2)), int(m_other.group(3))
+                        if 1950 <= oy <= 2018 and 1 <= om <= 12 and 1 <= od <= 31:
+                            given_conflict_dobs.append((od, om, oy))
+                if not given_proximal_dob_hit and given_conflict_dobs and not phone_hit:
+                    if all(dt != (td, tm, int(ty)) for dt in given_conflict_dobs):
+                        return GateDecision(accepted=False, reject_reason="dob_mismatch_veto")
 
     # Prefix-surname & suffix-given-name & Vietnamese tone/diacritic mismatch checks:
     # 1. Prefix surname: "Nguyễn Lê Ngọc Bích" when target is "Lê Ngọc Bích"
@@ -415,13 +437,17 @@ def _evaluate_relevance_detailed(
     bonus = 0
     if phone_hit:
         bonus += 5
+    if alias_hit:
+        bonus += 3
+    if matched_orgs and (name_hit or short_name_with_org_hit):
+        bonus += 1  # Verified org + name co-occurrence (score >= 3) outranks bare-year homonyms (score == 2)!
     if matched_related and (name_hit or short_name_with_org_hit):
         bonus += 4  # Both target AND related person co-occur on the same public document!
     if exact_dob_hit:
         matched.append(parsed["birth_date"])
-        # Award full +5 when DOB is right next to target's name (or in multi-column split PDF where name_hit is False);
+        # Award full +5 ONLY when DOB is proximal to target's full name or split-column given name;
         # award only +1 when DOB sits far away in another row of a large roster table!
-        bonus += 5 if (proximal_dob_hit or not name_hit) else 1
+        bonus += 5 if (proximal_dob_hit or given_proximal_dob_hit) else 1
     elif parsed.get("birth_year") and str(parsed["birth_year"]) in f"{text} {url}":
         matched.append(str(parsed["birth_year"]))
 
