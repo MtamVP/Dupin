@@ -132,15 +132,40 @@ def build_disambiguation_cards(
         if not is_conflict_candidate:
             continue
 
+        _GENERIC_NEG_WORDS = frozenset({
+            "danh", "sach", "sách", "bang", "bảng", "thong", "thông", "quyet", "quyết",
+            "chuong", "chương", "trinh", "trình", "cach", "cách", "tai", "tài", "lieu", "liệu",
+            "ho", "hồ", "so", "sơ", "ket", "kết", "qua", "quả", "du", "dự", "thi", "hoc", "học",
+            "sinh", "vien", "viên", "lop", "lớp", "truong", "trường", "khoa", "khóa", "nam", "năm",
+            "list", "the", "and", "for", "of", "ds", "tt", "pdf", "doc", "docx", "xlsx",
+        })
         neg_hint = ""
         m_exp = re.search(r"(?:Kinh nghiệm|Experience|tại|at)[:\s]+([A-Za-zÀ-ỹ0-9&\-\s]{3,28})", snippet)
         if m_exp:
-            neg_hint = m_exp.group(1).split("·")[0].strip(" .,;:-")
-        elif "linkedin.com" in url.lower():
+            cand = m_exp.group(1).split("·")[0].strip(" .,;:-")
+            if normalize_text(cand) not in _GENERIC_NEG_WORDS:
+                neg_hint = cand
+        if not neg_hint and "linkedin.com" in url.lower():
             neg_hint = title.split("-")[-1].strip()[:24] if "-" in title else "linkedin"
-        else:
+        if not neg_hint:
             clean_t = re.sub(r"^\[[^\]]+\]\s*", "", title).strip()
-            neg_hint = clean_t.split()[-1] if " - " in clean_t else (clean_t.split()[0] if clean_t.split() else "")
+            # Prefer distinctive uppercase acronym/cohort (e.g. AEP, K65, NEU, FTU) or non-generic token
+            acronyms = [
+                tok for tok in re.findall(r"\b[A-Z0-9]{2,10}\b", clean_t)
+                if tok.lower() not in _GENERIC_NEG_WORDS and not tok.isdigit()
+            ]
+            if acronyms:
+                neg_hint = acronyms[-1]
+            else:
+                distinct_tokens = [
+                    tok.strip(".,;:()[]{}-")
+                    for tok in clean_t.split()
+                    if len(tok.strip(".,;:()[]{}-")) >= 3
+                    and normalize_text(tok.strip(".,;:()[]{}-")) not in _GENERIC_NEG_WORDS
+                ]
+                neg_hint = distinct_tokens[-1] if distinct_tokens else ""
+        if not neg_hint:
+            continue
 
         cards.append(
             {

@@ -269,3 +269,74 @@ async def test_entity_scoped_dossier_isolation_and_field_key_update() -> None:
         assert ctx_brother.parsed["birth_date"] == ""
         assert any("hcmut" in o.lower() for o in ctx_brother.parsed["organizations"])
         assert all("rmit" not in o.lower() for o in ctx_brother.parsed["organizations"])
+
+
+def test_cross_row_dob_veto_long_org_split_and_disambiguation_filter() -> None:
+    """Verify Gatekeeper rejects cross-row DOB/suffix coincidences, Layer 1 keeps RMIT Vietnam,
+    and Co-Steer disambiguation never suggests generic document words like '-DANH'.
+    """
+    from app.pipeline.layer1_intake import _clean_org_and_extract_major
+    from app.pipeline.layer2_gatekeeper import score_source_relevance
+    from app.pipeline.layer4_deep_core import build_disambiguation_cards
+
+    # 1. Long org splitting preserves RMIT Vietnam AND parenthetical THPT Lê Quý Đôn
+    orgs, _ = _clean_org_and_extract_major(
+        "School of Science, Engineering & Technology - RMIT Vietnam (Cựu học sinh Trường THPT Lê Quý Đôn TP.HCM)"
+    )
+    assert any("rmit" in o.lower() for o in orgs)
+    assert any("lê quý đôn" in o.lower() for o in orgs)
+
+    # 2. Cross-row DOB & suffix false positives must be rejected
+    parsed = {
+        "target_name": "Trần Gia Mẫu",
+        "birth_date": "31/07/2007",
+        "birth_year": 2007,
+        "organizations": ["RMIT Vietnam", "THPT Lê Quý Đôn TP.HCM"],
+        "locations": ["TP.HCM"],
+        "aliases": [],
+        "keywords": [],
+        "negative_keywords": [],
+    }
+    ok_suffix, _, _ = score_source_relevance(
+        "24 10A1 Trần Gia Mẫu Nhật 24/10/2007 Đắk Lắk | 100 10A3 Nguyễn Thị Kim Ngân 31/07/2007 Đắk Nông",
+        "http://c3phanboichau.daknong.edu.vn/DS-10.pdf",
+        parsed,
+    )
+    assert ok_suffix is False
+
+    ok_diff_dob_same_yr, _, _ = score_source_relevance(
+        "TRẦN GIA MẪU Nam 01/03/2007 D20KTDT1 ... 31/07/2007 D20KTDT1",
+        "https://www.scribd.com/document/960039499/DS-XE.pdf",
+        parsed,
+    )
+    assert ok_diff_dob_same_yr is False
+
+    ok_shareholder, _, _ = score_source_relevance(
+        "31/07/2007 69 Bùi Thị Xuân Q1 ... 3298 TRẦN GIA MẪU 012381465 09/09/2004 Khương Đình",
+        "https://www.thanhcong.com.vn/shareholder.pdf",
+        parsed,
+    )
+    assert ok_shareholder is False
+
+    ok_real, score_real, _ = score_source_relevance(
+        "DANH SÁCH HỌC SINH LỚP 10A1 THPT Lê Quý Đôn TP.HCM 16 105090 Trần Gia Mẫu 31/07/2007",
+        "https://www.thpt-lequydon-hcm.edu.vn/2022-2023/10A1.pdf",
+        parsed,
+    )
+    assert ok_real is True and score_real >= 7
+
+    # 3. Co-Steer disambiguation must suggest distinctive acronym ('AEP'), never generic 'DANH'
+    cards = build_disambiguation_cards(
+        parsed,
+        [
+            {
+                "title": "DANH SÁCH DỰ THI CHƯƠNG TRÌNH TIÊN TIẾN KHÓA 65 AEP",
+                "url": "https://www.studocu.vn/vn/document/neu/aep/145767867",
+                "snippet": "1334 11230351 TRẦN GIA MẪU AEP1334",
+                "match_score": 2,
+            }
+        ],
+    )
+    assert len(cards) == 1
+    assert cards[0]["suggested_negative"].upper() != "DANH"
+    assert cards[0]["suggested_negative"] == "AEP"

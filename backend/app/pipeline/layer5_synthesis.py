@@ -83,16 +83,23 @@ async def run_layer5_synthesis(
             if ctx.dossier_blob
             else ""
         )
+        vision_section = (
+            f"\nTHÔNG TIN ĐÃ ĐỌC TỪ ẢNH ĐÍNH KÈM (Vision OCR — xác suất đúng cao nhưng vẫn cần đối chiếu chéo phòng khai sai):\n"
+            f"{ctx.vision_extracted_text[:900]}\n"
+            if ctx.vision_extracted_text
+            else ""
+        )
         if region == "global":
             synth_prompt = (
                 f"Analyze public OSINT findings for primary target '{target_name}'.\n"
                 f"Known clues: DOB={parsed['birth_date'] or parsed['birth_year']}, "
                 f"organizations={parsed['organizations']}, locations={parsed['locations']}, "
-                f"related_people=[{rel_desc or 'none'}], "
-                f"IDs={[s['student_id'] for s in anchors.get('student_ids', [])]}.{tree_summary}{dossier_section}\n"
+                f"aliases={parsed['aliases']}, related_people=[{rel_desc or 'none'}], "
+                f"IDs={[s['student_id'] for s in anchors.get('student_ids', [])]}.{tree_summary}{dossier_section}{vision_section}\n"
                 f"Collected public sources:\n{src_digest}\n\n"
-                "CRITICAL RULE: Never confuse biographical attributes (birth year, title, employer) of a related person "
-                "(parent/spouse/sibling) with those of the primary target. Always respect Ground Truth in Verified Dossier.\n"
+                "CRITICAL RULES: Never confuse biographical attributes of a related person or homonym with the primary target. "
+                "Do NOT use raw LaTeX like `$\\rightarrow$` (use plain `→`). "
+                "Do NOT recommend searching for social accounts/orgs already visible in the attached Vision OCR image; instead use them to cross-verify against official public records.\n"
                 "Summarize concisely in English with clean Markdown headings: "
                 "(1) Most authoritative sources and verified facts, "
                 "(2) Current entity resolution & uncertainty assessment (no fabrication), "
@@ -103,10 +110,13 @@ async def run_layer5_synthesis(
                 f"Phân tích kết quả OSINT công khai cho mục tiêu chính '{target_name}'.\n"
                 f"Manh mối đã biết: ngày/năm sinh={parsed['birth_date'] or parsed['birth_year']}, "
                 f"tổ chức={parsed['organizations']}, địa điểm={parsed['locations']}, "
-                f"người liên quan=[{rel_desc or 'không có'}], "
-                f"MSSV={[s['student_id'] for s in anchors.get('student_ids', [])]}.{tree_summary}{dossier_section}\n"
+                f"tài khoản/alias={parsed['aliases']}, người liên quan=[{rel_desc or 'không có'}], "
+                f"MSSV={[s['student_id'] for s in anchors.get('student_ids', [])]}.{tree_summary}{dossier_section}{vision_section}\n"
                 f"Các nguồn vừa thu thập được:\n{src_digest}\n\n"
-                "QUY TẮC BẮT BUỘC: Luôn tôn trọng các sự kiện đã xác nhận trong Hồ sơ (Ground Truth) và không bịa đặt hay gán nhầm thông tin của người trùng tên / người liên quan sang mục tiêu chính.\n"
+                "QUY TẮC BẮT BUỘC:\n"
+                "- Luôn tôn trọng Ground Truth trong Hồ sơ, không bịa đặt hay gán nhầm thông tin người trùng tên / người liên quan.\n"
+                "- TUYỆT ĐỐI không dùng cú pháp LaTeX như `$\\rightarrow$` (hãy dùng mũi tên Unicode `→`).\n"
+                "- Không gợi ý tìm lại tài khoản mạng xã hội hay trường học đã có sẵn trong ảnh Vision OCR; hãy tận dụng chúng làm manh mối đối chiếu chéo với nguồn chính thức (lưu ý thông tin trên mạng xã hội có khả năng đúng cao nhưng vẫn có xác suất nhỏ mục tiêu cố tình khai sai để chống truy vết).\n"
                 "Hãy tổng hợp ngắn gọn bằng tiếng Việt: (1) Nguồn nào đáng giá nhất và chứa thông tin gì, "
                 "(2) Nhận định khoanh vùng hiện tại (nêu rõ độ bất định, nhánh nào xác nhận/nhánh nào đã quay lui, không bịa đặt), (3) Gợi ý bước tra cứu tiếp theo."
             )
@@ -200,16 +210,28 @@ async def run_layer5_synthesis(
     ]
     filtered_out_count = bundle.gatekeeper_stats.rejected_count
 
+    def _clean_md(text_val: str) -> str:
+        s = re.sub(r"\$\\rightarrow\$|\\rightarrow", "→", text_val or "")
+        s = re.sub(r"\$\\Rightarrow\$|\\Rightarrow", "⇒", s)
+        s = re.sub(r"\$\\leftrightarrow\$|\\leftrightarrow", "↔", s)
+        # Ensure Section 4 standardized fields render as separate bullet lines instead of collapsing onto 1 line
+        s = re.sub(
+            r"(?m)^(?:\s*[-*•]\s*)?(Họ và tên|Ngày sinh|Năm sinh|Đơn vị công tác|Địa điểm|Điện thoại)\s*:",
+            r"- **\1:**",
+            s,
+        )
+        return s
+
     lines: list[str] = []
     if ctx.vision_extracted_text:
-        lines.append(f"**Phân tích từ ảnh chụp bạn gửi (Vision OCR):**\n{ctx.vision_extracted_text}")
+        lines.append(f"**Phân tích từ ảnh chụp bạn gửi (Vision OCR):**\n{_clean_md(ctx.vision_extracted_text)}")
     elif parsed.get("vision_error"):
         lines.append(
             f"**Cảnh báo Vision OCR:** Không thể đọc ảnh đính kèm do model phản hồi lỗi (`{parsed['vision_error']}`). "
             "Bạn có thể thử gửi lại ảnh hoặc chuyển model ở thanh chat."
         )
     if google_ai_summary:
-        lines.append(google_ai_summary)
+        lines.append(_clean_md(google_ai_summary))
     else:
         if google_ai_error:
             lines.append(f"**Cảnh báo Gemini API:** {google_ai_error} (hệ thống đã tự chuyển sang chế độ tìm kiếm cục bộ).")
@@ -259,6 +281,8 @@ async def run_layer5_synthesis(
         for c in readable_claims:
             val_str = str(c.value or "").strip()
             if not val_str or any(ch in val_str for ch in ("#", "[", "]", "*")) or len(val_str) > 65:
+                continue
+            if c.key == "location" and len(val_str) <= 2:
                 continue
             if c.key == "school_or_org" and re.match(
                 r"^(?:đang\s+học|từng\s+học|học\s+sinh|sinh\s+viên|cựu\s+học\s+sinh)\b",

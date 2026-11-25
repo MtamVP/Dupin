@@ -272,14 +272,41 @@ def _evaluate_relevance_detailed(
     ):
         return GateDecision(accepted=False, reject_reason="no_target_match")
 
+    # Pre-compute normalized text (lowercase, diacritic-free) for proximity checks
+    norm_for_prox = re.sub(
+        r"\s+",
+        " ",
+        "".join(
+            c
+            for c in __import__("unicodedata").normalize("NFD", text)
+            if __import__("unicodedata").category(c) != "Mn"
+        )
+        .replace("đ", "d")
+        .replace("Đ", "D")
+        .lower(),
+    )
+    proximal_dob_hit = False
+    if exact_dob_hit and name_hit and len(name_parts) >= 2:
+        dob_raw = str(parsed.get("birth_date") or "").strip()
+        m_t = re.match(r"^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$", dob_raw)
+        if m_t:
+            td, tm, ty = int(m_t.group(1)), int(m_t.group(2)), m_t.group(3)
+            prox_dob_re = re.compile(rf"\b0?{td}[/\-\.]0?{tm}[/\-\.]{ty}\b")
+            for nm in re.finditer(rf"\b{'\\s+'.join(re.escape(w) for w in name_parts)}\b", norm_for_prox):
+                win = norm_for_prox[max(0, nm.start() - 25) : nm.end() + 55]
+                if prox_dob_re.search(win):
+                    proximal_dob_hit = True
+                    break
+
     # Prefix-surname & suffix-given-name & Vietnamese tone/diacritic mismatch checks:
     # 1. Prefix surname: "Nguyễn Lê Ngọc Bích" when target is "Lê Ngọc Bích"
-    # 2. Suffix given name: "Nguyễn Anh Như Huỳnh" or "NGUYỄN ÁNH NHƯ NGỌC" when target is 3-word "Nguyễn Anh Như"
+    # 2. Suffix given name: "Nguyễn Huy Long Nhật" or "NGUYỄN ÁNH NHƯ NGỌC" when target is 3-word "Nguyễn Huy Long"
     # 3. Diacritic mismatch: "Nguyễn Ánh Như" when target has explicit Vietnamese accents "Nguyễn Anh Như"
+    # Note: Cross-row `exact_dob_hit` (from a DIFFERENT person's row in the same PDF) does NOT excuse suffix mismatch!
     prefix_surname_mismatch = False
     suffix_name_mismatch = False
     diacritic_name_mismatch = False
-    if name_hit and len(name_parts) >= 3 and not phone_hit and not exact_dob_hit:
+    if name_hit and len(name_parts) >= 3 and not phone_hit and not proximal_dob_hit:
         name_matches = list(re.finditer(rf"\b{re.escape(target_norm)}\b", combined))
         if name_matches:
             all_prefixed = True
@@ -338,36 +365,35 @@ def _evaluate_relevance_detailed(
             if raw_tname_low not in text_low_clean and target_norm not in text_low_clean:
                 diacritic_name_mismatch = True
 
-    # Direct Neighbor DOB Conflict Veto:
-    # When target's birth_year is known (e.g. 2007) and every occurrence of <target_name> in a roster snippet
-    # is immediately followed (within 25 chars) by a plausible birth date DD/MM/YYYY with a DIFFERENT year
-    # (e.g. "NGUYỄN VIỆT KHUÊ 01/04/2005" or "Nguyễn Việt Khuê 20/08/1997"), reject as wrong homonym.
-    if name_hit and byear and not exact_dob_hit and not phone_hit and len(name_parts) >= 2:
-        norm_for_dob = re.sub(
-            r"\s+",
-            " ",
-            "".join(
-                c
-                for c in __import__("unicodedata").normalize("NFD", text)
-                if __import__("unicodedata").category(c) != "Mn"
-            )
-            .replace("đ", "d")
-            .replace("Đ", "D")
-            .lower(),
-        )
+    # Direct Neighbor DOB Conflict Veto (Cross-Row Safe):
+    # Whenever <target_name> appears in a roster/table snippet and EVERY occurrence of <target_name>
+    # is immediately followed (within 42 chars, allowing gender/ID columns) by a plausible birth date DD/MM/YYYY
+    # that conflicts with target's known full `birth_date` (e.g. target 31/07/2007 vs row "NGUYỄN HUY LONG Nam 01/03/2007"
+    # or "NGUYỄN HUY LONG 012381465 09/09/2004"), reject as wrong homonym EVEN IF another row contains 31/07/2007!
+    if name_hit and (byear or parsed.get("birth_date")) and not phone_hit and len(name_parts) >= 2:
+        target_dob_tuple: Optional[tuple[int, int, int]] = None
+        if parsed.get("birth_date"):
+            m_td = re.match(r"^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$", str(parsed["birth_date"]).strip())
+            if m_td:
+                target_dob_tuple = (int(m_td.group(1)), int(m_td.group(2)), int(m_td.group(3)))
+
         dob_name_re = re.compile(rf"\b{'\\s+'.join(re.escape(w) for w in name_parts)}\b")
-        dob_matches = list(dob_name_re.finditer(norm_for_dob))
+        dob_matches = list(dob_name_re.finditer(norm_for_prox))
         if dob_matches:
-            found_neighbor_years: list[int] = []
+            found_neighbor_dobs: list[tuple[int, int, int]] = []
             for dm in dob_matches:
-                tail = norm_for_dob[dm.end() : dm.end() + 28]
-                m_dt = re.search(r"\b\d{1,2}[/\-\.]\d{1,2}[/\-\.]((?:19|20)\d{2})\b", tail)
+                tail = norm_for_prox[dm.end() : dm.end() + 45]
+                m_dt = re.search(r"\b(\d{1,2})[/\-\.](\d{1,2})[/\-\.]((?:19|20)\d{2})\b", tail)
                 if m_dt:
-                    yr = int(m_dt.group(1))
-                    if 1950 <= yr <= 2018:
-                        found_neighbor_years.append(yr)
-            if found_neighbor_years and all(yr != byear for yr in found_neighbor_years):
-                return GateDecision(accepted=False, reject_reason="dob_mismatch_veto")
+                    nd, nm_val, nyr = int(m_dt.group(1)), int(m_dt.group(2)), int(m_dt.group(3))
+                    if 1950 <= nyr <= 2018 and 1 <= nm_val <= 12 and 1 <= nd <= 31:
+                        found_neighbor_dobs.append((nd, nm_val, nyr))
+            if found_neighbor_dobs:
+                if target_dob_tuple:
+                    if all(d_tup != target_dob_tuple for d_tup in found_neighbor_dobs):
+                        return GateDecision(accepted=False, reject_reason="dob_mismatch_veto")
+                elif byear and all(d_tup[2] != int(byear) for d_tup in found_neighbor_dobs):
+                    return GateDecision(accepted=False, reject_reason="dob_mismatch_veto")
 
     if name_hit:
         matched.append(f"Tên: {parsed['target_name']}")
@@ -393,7 +419,9 @@ def _evaluate_relevance_detailed(
         bonus += 4  # Both target AND related person co-occur on the same public document!
     if exact_dob_hit:
         matched.append(parsed["birth_date"])
-        bonus += 5
+        # Award full +5 when DOB is right next to target's name (or in multi-column split PDF where name_hit is False);
+        # award only +1 when DOB sits far away in another row of a large roster table!
+        bonus += 5 if (proximal_dob_hit or not name_hit) else 1
     elif parsed.get("birth_year") and str(parsed["birth_year"]) in f"{text} {url}":
         matched.append(str(parsed["birth_year"]))
 
@@ -434,9 +462,9 @@ def _evaluate_relevance_detailed(
     if prefix_surname_mismatch:
         bonus -= 2
     if suffix_name_mismatch:
-        # Hard reject when every occurrence is a different longer name ("Huỳnh Nguyễn Thuận Thiên", "Nguyễn Văn A Heo")
-        # and there is no exact DOB/phone anchor corroborating the target!
-        if not exact_dob_hit and not phone_hit:
+        # Hard reject when every occurrence is a different longer name ("Nguyễn Huy Long Nhật", "Huỳnh Nguyễn Thuận Thiên")
+        # and there is no proximal exact DOB or phone anchor corroborating the target!
+        if not proximal_dob_hit and not phone_hit:
             return GateDecision(accepted=False, reject_reason="suffix_name_mismatch")
         bonus -= 3
     if diacritic_name_mismatch:

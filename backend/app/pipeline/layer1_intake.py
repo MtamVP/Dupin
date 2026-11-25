@@ -593,10 +593,20 @@ def _clean_org_and_extract_major(raw_org: str) -> tuple[list[str], list[str]]:
         s_no_paren = s_no_paren[: m_maj.start()].strip(" ,;.-")
 
     out_orgs: list[str] = []
-    for cand in [s_no_paren] + paren_orgs:
+    candidates_raw: list[str] = []
+    if len(s_no_paren) > 55 and any(sep in s_no_paren for sep in (" - ", " – ", " / ", " | ")):
+        for seg in re.split(r"\s+(?:-|–|/|\|)\s+", s_no_paren):
+            seg_c = seg.strip(" ,;.-")
+            if seg_c:
+                candidates_raw.append(seg_c)
+    else:
+        candidates_raw.append(s_no_paren)
+    candidates_raw.extend(paren_orgs)
+    for cand in candidates_raw:
         c = _NL_CLAUSE_PREFIX_STRIP_RE.sub("", cand).strip(" ,;.-")
         if 2 <= len(c) <= 55 and not any(ch in c for ch in ("#", "[", "]", ":", ")")):
-            out_orgs.append(c)
+            if not any(normalize_text(c) == normalize_text(x) for x in out_orgs):
+                out_orgs.append(c)
     return out_orgs, majors
 
 
