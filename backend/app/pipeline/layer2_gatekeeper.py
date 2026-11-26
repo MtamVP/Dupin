@@ -304,18 +304,28 @@ def _evaluate_relevance_detailed(
                 # Verify the given name itself sits right next to target's DOB, and veto if every occurrence
                 # of given_name is followed by a DIFFERENT DOB while target's DOB belongs to another row!
                 given_tok = name_parts[-1]
+                surname_tok = name_parts[0]
                 given_matches = list(re.finditer(rf"\b{re.escape(given_tok)}\b", norm_for_prox))
                 given_conflict_dobs: list[tuple[int, int, int]] = []
                 for gm in given_matches:
-                    win = norm_for_prox[gm.end() : gm.end() + 28]
-                    if prox_dob_re.search(win):
+                    win_both = norm_for_prox[max(0, gm.start() - 25) : gm.end() + 45]
+                    if prox_dob_re.search(win_both):
                         given_proximal_dob_hit = True
                         break
-                    m_other = re.search(r"\b(\d{1,2})[/\-\.](\d{1,2})[/\-\.]((?:19|20)\d{2})\b", win)
+                    win_after = norm_for_prox[gm.end() : gm.end() + 28]
+                    m_other = re.search(r"\b(\d{1,2})[/\-\.](\d{1,2})[/\-\.]((?:19|20)\d{2})\b", win_after)
                     if m_other:
                         od, om, oy = int(m_other.group(1)), int(m_other.group(2)), int(m_other.group(3))
                         if 1950 <= oy <= 2018 and 1 <= om <= 12 and 1 <= od <= 31:
                             given_conflict_dobs.append((od, om, oy))
+                if not given_proximal_dob_hit and surname_tok:
+                    for dm_t in prox_dob_re.finditer(norm_for_prox):
+                        win_dob = norm_for_prox[max(0, dm_t.start() - 45) : dm_t.end() + 45]
+                        if re.search(rf"\b{re.escape(surname_tok)}\b", win_dob) and re.search(
+                            rf"\b{re.escape(given_tok)}\b", win_dob
+                        ):
+                            given_proximal_dob_hit = True
+                            break
                 if not given_proximal_dob_hit and given_conflict_dobs and not phone_hit:
                     if all(dt != (td, tm, int(ty)) for dt in given_conflict_dobs):
                         return GateDecision(accepted=False, reject_reason="dob_mismatch_veto")
