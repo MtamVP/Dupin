@@ -108,12 +108,16 @@ def _evaluate_relevance_detailed(
 
     # 2. Temporal Seniority & High-School/University Grade-Age Veto
     exact_dob_hit = False
+    truncated_pdf_dob_re = None
     if parsed.get("birth_date"):
         dob_parts = str(parsed["birth_date"]).split("/")
         if len(dob_parts) == 3 and all(p.isdigit() for p in dob_parts):
             d, m, y = dob_parts
             exact_dob_forms = {f"{d}/{m}/{y}", f"{int(d)}/{int(m)}/{y}", f"{d}-{m}-{y}", f"{d}.{m}.{y}", f"{y}-{m}-{d}"}
             exact_dob_hit = any(f in text or f in url for f in exact_dob_forms)
+            # Detect truncated PDF table column DOBs where the last digit of the year is clipped by the next column
+            # e.g. `28/04/200Kinh` for `28/04/2007` (evaluated only proximally to target_name below)
+            truncated_pdf_dob_re = re.compile(rf"\b0?{int(d)}[/\-\.]0?{int(m)}[/\-\.]{re.escape(y[:3])}[a-z]")
 
     byear = parsed.get("birth_year")
     low_raw = f"{text} {url}".lower()
@@ -287,7 +291,7 @@ def _evaluate_relevance_detailed(
     )
     proximal_dob_hit = False
     given_proximal_dob_hit = False
-    if exact_dob_hit and len(name_parts) >= 2:
+    if (exact_dob_hit or (name_hit and truncated_pdf_dob_re is not None)) and len(name_parts) >= 2:
         dob_raw = str(parsed.get("birth_date") or "").strip()
         m_t = re.match(r"^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$", dob_raw)
         if m_t:
@@ -296,8 +300,9 @@ def _evaluate_relevance_detailed(
             if name_hit:
                 for nm in re.finditer(rf"\b{'\\s+'.join(re.escape(w) for w in name_parts)}\b", norm_for_prox):
                     win = norm_for_prox[max(0, nm.start() - 25) : nm.end() + 55]
-                    if prox_dob_re.search(win):
+                    if prox_dob_re.search(win) or (truncated_pdf_dob_re is not None and truncated_pdf_dob_re.search(win)):
                         proximal_dob_hit = True
+                        exact_dob_hit = True
                         break
             else:
                 # Split-column PDF roster check (e.g. "Long 31/07/2007" vs false cross-row "Long. 06/11/2007 ... Minh. 31/07/2007"):
@@ -504,6 +509,18 @@ def _evaluate_relevance_detailed(
             return GateDecision(accepted=False, reject_reason="suffix_name_mismatch")
         bonus -= 3
     if diacritic_name_mismatch:
+        # Guard against Vietnamese diacritic-toponym collisions (e.g., target "Đàm Thanh Hòa" matching "Thanh Hóa"
+        # province/city text when there is no exact proximal DOB, phone, or organization corroboration).
+        raw_tname_low_check = re.sub(r"\s+", " ", str(parsed.get("target_name") or "").strip().lower())
+        if (
+            not proximal_dob_hit
+            and not phone_hit
+            and not matched_orgs
+            and "thanh hòa" in raw_tname_low_check
+            and "thanh hóa" in low_raw
+            and "thanh hòa" not in low_raw
+        ):
+            return GateDecision(accepted=False, reject_reason="diacritic_toponym_veto")
         bonus -= 2
 
     final_score = max(0, len(matched) + bonus)

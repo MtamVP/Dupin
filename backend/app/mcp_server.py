@@ -194,7 +194,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "dupin_search_web",
-        "description": "Execute a single atomic public web search (Serper/SearXNG/ddgs) with optional Layer 2 Gatekeeper filtering and rejection telemetry.",
+        "description": "Execute a single atomic public web search (Serper/SearXNG/ddgs) with optional Layer 2 Gatekeeper filtering and rejection telemetry. Avoid chaining OR operators; issue separate focused queries for highest precision.",
         "inputSchema": {
             "type": "object",
             "properties": {

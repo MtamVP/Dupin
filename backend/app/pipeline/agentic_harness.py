@@ -44,6 +44,7 @@ Follow these general reasoning principles (domain-agnostic, never fabricate):
 4. Anti-Silent-Drift: When working from a 2-word partial name and >=2 candidates match, STOP and ask the user via Co-Steer rather than guessing.
 5. Adversarial / Deception Cross-Verification: Treat self-reported social-media bio/OCR claims as high-prior hypotheses, NOT absolute truth. Always cross-verify against independent official records (.edu.vn, press, registries); if a conflict appears, prefer verified official records and stop or pivot rather than trusting a potentially spoofed bio.
 6. Use L2 Rejection Telemetry: Inspect `l2_rejected_by_reason` (e.g. `dob_mismatch_veto`, `no_target_match`) to diagnose why prior queries missed and adapt your next query/tool instead of repeating similar searches.
+7. Query Hygiene & PDF Table Fallback: NEVER chain `OR` operators in `search_web` (Serper free tier degrades `OR` chains into strict AND — send separate focused queries instead). If an exact `"DD/MM/YYYY"` query yields 0 hits on a PDF roster, try `"DD/MM" YYYY` to catch PDF tables where the last year digit is clipped into the adjacent column (e.g. `28/04/200Kinh`).
 
 Available tools:
 - `search_web`: {"query": "<search query>", "max_results": 12}

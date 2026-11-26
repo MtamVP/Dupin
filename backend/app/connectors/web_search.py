@@ -31,15 +31,23 @@ class DorkRequest(BaseModel):
 
 
 def unwrap_search_url(raw_href: str) -> str:
-    """Unwrap DuckDuckGo redirect links (`//duckduckgo.com/l/?uddg=...`) into clean target URLs."""
+    """Unwrap DuckDuckGo (`/l/?uddg=...`) and Google (`/goto?url=...`, `/url?q=...`) redirects into clean target URLs."""
     href = html.unescape(raw_href).strip()
     if href.startswith("//"):
         href = "https:" + href
     parsed = urlparse(href)
-    if "duckduckgo.com" in parsed.netloc and parsed.path.startswith("/l/"):
+    host = parsed.netloc.lower()
+    if "duckduckgo.com" in host and parsed.path.startswith("/l/"):
         qs = parse_qs(parsed.query)
         if "uddg" in qs and qs["uddg"]:
             return unquote(qs["uddg"][0])
+    if host.endswith("google.com") and parsed.path in ("/goto", "/url"):
+        qs = parse_qs(parsed.query)
+        for key in ("url", "q"):
+            if key in qs and qs[key]:
+                candidate = unquote(qs[key][0]).strip()
+                if candidate.startswith(("http://", "https://")):
+                    return candidate
     return href
 
 
@@ -237,6 +245,8 @@ def _is_malformed_result(item: dict[str, Any]) -> bool:
         return True
     parsed_u = urlparse(url)
     if not parsed_u.netloc or "." not in parsed_u.netloc:
+        return True
+    if parsed_u.netloc.lower().endswith("google.com") and parsed_u.path in ("/goto", "/url"):
         return True
     if len(title) > 180:
         return True
@@ -496,6 +506,20 @@ def _sanitize_query_for_serper_free(query: str) -> str:
     q = re.sub(r"\b(?:filetype|ext):([a-zA-Z0-9]+)\b", r"\1", q, flags=re.IGNORECASE)
     # Strip inurl:/intitle:/intext: prefixes while keeping their value
     q = re.sub(r"\b(?:inurl|intitle|intext|allintitle|allinurl):", "", q, flags=re.IGNORECASE)
+    # Collapse parenthesized OR groups to their first branch BEFORE stripping quotes/parens
+    # so `("A" OR "B")` or `(PTIT OR D25 OR github)` does NOT degrade into an impossible implicit AND!
+    q = re.sub(
+        r"\(([^()]+?)\s+OR\s+[^()]+\)",
+        lambda m: m.group(1),
+        q,
+        flags=re.IGNORECASE,
+    )
+    # Collapse unparenthesized `X OR Y OR Z` chains to the first branch `X`
+    q = re.sub(
+        r'((?:"[^"]+"|\S+))(?:\s+OR\s+(?:"[^"]+"|\S+))+',
+        lambda m: m.group(1),
+        q,
+    )
     # Remove remaining quotes, parentheses, and standalone boolean OR/AND
     q = q.replace('"', " ").replace("(", " ").replace(")", " ")
     q = re.sub(r"\b(?:OR|AND)\b", " ", q)
@@ -525,7 +549,7 @@ _VN_LOCATION_TO_SERPER: tuple[tuple[tuple[str, ...], str], ...] = (
     ),
     (
         (
-            "tp.hcm", "tphcm", "hồ chí minh", "ho chi minh", "sài gòn", "sai gon", "thủ đức",
+            "tp.hcm", "tphcm", "hồ chí minh", "ho chi minh", "sài gòn", "sai gon", "thủ đức", "ptithcm",
             "hcmut", "hcmus", "hcmussh", "ussh", "uit", "ueh", "uel", "ump", "sgu", "tdtu",
             "hutech", "vlu", "nttu", "hcmute", "nguyễn thượng hiền", "nguyễn gia thiều",
             "lê hồng phong", "trần đại nghĩa", "nguyễn thị minh khai", "mạc đĩnh chi",
@@ -545,7 +569,7 @@ _VN_LOCATION_TO_SERPER: tuple[tuple[tuple[str, ...], str], ...] = (
     (("lâm đồng", "lam dong", "đà lạt", "da lat"), "Da Lat, Lam Dong, Vietnam"),
     (("đắk lắk", "dak lak", "buôn ma thuột", "buon ma thuot"), "Buon Ma Thuot, Dak Lak, Vietnam"),
     (("nghệ an", "nghe an", "vinh"), "Vinh, Nghe An, Vietnam"),
-    (("thanh hóa", "thanh hoa"), "Thanh Hoa, Vietnam"),
+    (("thanh hóa", "tỉnh thanh hóa", "tinh thanh hoa", "tp thanh hoa"), "Thanh Hoa, Vietnam"),
     (("quảng ninh", "quang ninh", "hạ long"), "Ha Long, Quang Ninh, Vietnam"),
     (("bà rịa", "vũng tàu", "vung tau"), "Vung Tau, Ba Ria - Vung Tau, Vietnam"),
 )
@@ -561,8 +585,12 @@ def infer_serper_location(query: str, explicit_location: str = "") -> str:
         return explicit_location.strip()
     low = (query or "").lower()
     for hints, serper_loc in _VN_LOCATION_TO_SERPER:
-        if any(h in low for h in hints):
-            return serper_loc
+        for h in hints:
+            if h.isascii() and " " not in h and "." not in h:
+                if re.search(rf"\b{re.escape(h)}\b", low):
+                    return serper_loc
+            elif h in low:
+                return serper_loc
     return "Vietnam"
 
 
@@ -604,7 +632,7 @@ class WebSearchConnector(BaseConnector):
             organic = resp.json().get("organic", [])
             return [
                 {
-                    "url": str(item.get("link", "")),
+                    "url": unwrap_search_url(str(item.get("link", ""))),
                     "title": str(item.get("title", "")),
                     "snippet": str(item.get("snippet", "")),
                     "sources": ["serper"],
@@ -631,7 +659,7 @@ class WebSearchConnector(BaseConnector):
             items = resp.json().get("results", [])[: max_results * 2]
             return [
                 {
-                    "url": str(item.get("url", "")),
+                    "url": unwrap_search_url(str(item.get("url", ""))),
                     "title": str(item.get("title", "")),
                     "snippet": str(item.get("content", "")),
                     "engines": item.get("engines") or [],
