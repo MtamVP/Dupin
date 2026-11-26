@@ -361,10 +361,16 @@ async def run_layer3_collectors(
                         continue
                     if code == 429:
                         bundle.google_ai_error = (
-                            f"Key [{key_label}] hết quota tool google_search (HTTP 429) -> "
-                            "Chuyển sang tìm kiếm mở + Gemini đọc tổng hợp."
+                            f"Key [{key_label}] ({mdl}) hết quota google_search (HTTP 429) -> "
+                            "Thử model/key kế tiếp."
                         )
                         bb.log("CollectorAgent", "GOOGLE_SEARCH_QUOTA_FALLBACK", bundle.google_ai_error)
+                        # Try next model on this key first (Gemini quotas are often per-model);
+                        # if this was the last model in chain, put key into cooldown and rotate!
+                        if mdl != models_to_try[-1]:
+                            continue
+                        if pool_key:
+                            int_store.report_key_error(pool_key["id"], is_rate_limit=True, cooldown_sec=60.0)
                         rotate_next_key = True
                         break
                     if pool_key:

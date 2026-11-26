@@ -1139,6 +1139,8 @@ async def run_layer1_intake(
                             vision_error_msg = f"HTTP {code} ({vm})"
                             if code in (400, 404, 503):
                                 continue
+                            if code == 429 and vm != v_model_chain[-1]:
+                                continue
                             if v_key:
                                 v_pool.report_key_error(v_key["id"], is_rate_limit=(code == 429))
                             rotate_v_key = True

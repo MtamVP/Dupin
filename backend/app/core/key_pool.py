@@ -197,10 +197,13 @@ class IntegrationStore:
             cur = conn.execute("DELETE FROM api_keys WHERE id = ?", (key_id,))
             return cur.rowcount > 0
 
-    def acquire_key(self, provider: str) -> Optional[dict[str, Any]]:
+    def acquire_key(self, provider: str, allow_cooldown_fallback: bool = False) -> Optional[dict[str, Any]]:
         """Select the next healthy API key for `provider` using Round-Robin (least-recently-used).
 
         Automatically skips disabled keys and keys currently in 429 rate-limit cooldown.
+        When `allow_cooldown_fallback=True` and all enabled keys are in cooldown (e.g. google_search 429
+        in Layer 3 while plain-text synthesis quota in Layer 5 may still be available), falls back to the
+        least-recently-used enabled key.
         """
         now_ts = time.time()
         with self._connect() as conn:
@@ -213,6 +216,16 @@ class IntegrationStore:
                 """,
                 (provider, now_ts),
             ).fetchone()
+            if not row and allow_cooldown_fallback:
+                row = conn.execute(
+                    """
+                    SELECT * FROM api_keys
+                    WHERE provider = ? AND enabled = 1
+                    ORDER BY cooldown_until ASC, last_used_ts ASC, usage_count ASC
+                    LIMIT 1
+                    """,
+                    (provider,),
+                ).fetchone()
             if not row:
                 return None
             try:

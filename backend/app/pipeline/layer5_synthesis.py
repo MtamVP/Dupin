@@ -126,7 +126,7 @@ async def run_layer5_synthesis(
         max_synth_attempts = max(1, min(len(active_synth_keys), 8))
         tried_synth_ids: set[str] = set()
         for k_attempt in range(max_synth_attempts):
-            synth_key_obj = int_store.acquire_key("gemini")
+            synth_key_obj = int_store.acquire_key("gemini", allow_cooldown_fallback=True)
             if synth_key_obj and synth_key_obj["id"] in tried_synth_ids:
                 break
             if synth_key_obj:
@@ -140,14 +140,22 @@ async def run_layer5_synthesis(
                 break
 
             rotate_synth_key = False
-            for sm in [
-                synth_model,
-                "gemini-4-hydrogen",
-                "gemini-3.8-flash",
-                "gemini-3.6-flash",
-                "gemini-3.5-flash-lite",
-                "gemini-3.1-flash-lite",
-            ]:
+            synth_models = list(
+                dict.fromkeys(
+                    m
+                    for m in (
+                        synth_model,
+                        "gemini-4-hydrogen",
+                        "gemini-3.8-flash",
+                        "gemini-3.6-flash",
+                        "gemini-3.5-flash-lite",
+                        "gemini-3.1-flash-lite",
+                        "gemini-2.5-flash",
+                    )
+                    if m
+                )
+            )
+            for sm in synth_models:
                 try:
                     google_ai_summary = await GeminiProvider(synth_key, sm).generate(synth_prompt)
                     if google_ai_summary:
@@ -162,12 +170,15 @@ async def run_layer5_synthesis(
                     code = exc.response.status_code
                     if code in (400, 404, 503):
                         continue
+                    if code == 429 and sm != synth_models[-1]:
+                        # Per-model 429 quota: try next Gemini model on same key before burning/rotating key
+                        continue
                     if synth_key_obj:
                         int_store.report_key_error(synth_key_obj["id"], is_rate_limit=(code == 429))
                     bb.log(
                         "ReaderAgent",
                         "SYNTHESIS_KEY_ROTATION",
-                        f"Key [{synth_key_label}] lỗi HTTP {code} -> Xoay sang key Gemini kế tiếp.",
+                        f"Key [{synth_key_label}] lỗi HTTP {code} ({sm}) -> Xoay sang key Gemini kế tiếp.",
                     )
                     rotate_synth_key = True
                     break
