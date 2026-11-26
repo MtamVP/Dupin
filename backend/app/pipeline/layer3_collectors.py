@@ -261,7 +261,7 @@ async def run_layer3_collectors(
     int_store = IntegrationStore(store.db_path)
     local_cfg = int_store.get_local_config()
 
-    if live_search and local_cfg.active_mode in ("auto", "gemini_pool"):
+    if live_search and settings.enable_gemini_search_grounding and local_cfg.active_mode in ("auto", "gemini_pool"):
         dossier_ctx = f"\nThông tin ĐÃ XÁC NHẬN trong Hồ sơ tổng hợp:\n{ctx.dossier_blob}" if ctx.dossier_blob else ""
         geo_ctx = f"\nTọa độ bản đồ đính kèm: {ctx.geo_blob}" if ctx.geo_blob else ""
         system_osint = (

@@ -27,6 +27,9 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    # Paid-tier Gemini `tools: google_search` grounding is off by default (Free/Express keys return HTTP 429);
+    # Serper + SearXNG handle web search while Gemini keys power Vision OCR, PDF OCR & Layer 5 synthesis.
+    enable_gemini_search_grounding: bool = False
 
     # Investigation safety & resource bounds
     max_search_depth: int = 4
