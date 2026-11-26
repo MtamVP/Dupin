@@ -244,17 +244,33 @@ class IntegrationStore:
             }
 
     def report_key_error(
-        self, key_id: str, is_rate_limit: bool = False, cooldown_sec: float = 60.0
+        self,
+        key_id: str,
+        is_rate_limit: bool = False,
+        cooldown_sec: float = 60.0,
+        auto_disable: bool = False,
     ) -> None:
-        """Increment error counter and place key into temporary cooldown on HTTP 429 / quota errors."""
-        cooldown_until = (time.time() + cooldown_sec) if is_rate_limit else 0.0
+        """Increment error counter; put key into cooldown on temporary 429, or auto-disable when exhausted."""
+        cooldown_until = 0.0 if auto_disable else ((time.time() + cooldown_sec) if is_rate_limit else 0.0)
         with self._connect() as conn:
-            conn.execute(
-                """
-                UPDATE api_keys
-                SET error_count = error_count + 1,
-                    cooldown_until = CASE WHEN ? > cooldown_until THEN ? ELSE cooldown_until END
-                WHERE id = ?
-                """,
-                (cooldown_until, cooldown_until, key_id),
-            )
+            if auto_disable:
+                conn.execute(
+                    """
+                    UPDATE api_keys
+                    SET error_count = error_count + 1,
+                        enabled = 0,
+                        cooldown_until = 0
+                    WHERE id = ?
+                    """,
+                    (key_id,),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE api_keys
+                    SET error_count = error_count + 1,
+                        cooldown_until = CASE WHEN ? > cooldown_until THEN ? ELSE cooldown_until END
+                    WHERE id = ?
+                    """,
+                    (cooldown_until, cooldown_until, key_id),
+                )

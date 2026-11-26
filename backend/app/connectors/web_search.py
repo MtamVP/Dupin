@@ -812,7 +812,11 @@ class WebSearchConnector(BaseConnector):
                                     pass
                         else:
                             try:
-                                int_store.report_key_error(serper_key["id"], is_rate_limit=False)
+                                int_store.report_key_error(
+                                    serper_key["id"],
+                                    is_rate_limit=False,
+                                    auto_disable=(exc.response.status_code in (400, 401, 403)),
+                                )
                             except Exception:
                                 pass
                     except Exception:

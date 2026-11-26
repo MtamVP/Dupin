@@ -1142,7 +1142,11 @@ async def run_layer1_intake(
                             if code == 429 and vm != v_model_chain[-1]:
                                 continue
                             if v_key:
-                                v_pool.report_key_error(v_key["id"], is_rate_limit=(code == 429))
+                                v_pool.report_key_error(
+                                    v_key["id"],
+                                    is_rate_limit=(code == 429),
+                                    auto_disable=(code in (401, 403, 429)),
+                                )
                             rotate_v_key = True
                             break
                         except Exception as exc:

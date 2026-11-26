@@ -40,6 +40,12 @@ def test_key_pool_round_robin_and_429_cooldown_failover(tmp_path: Path) -> None:
     assert status_map[k1["id"]] == "COOLDOWN"
     assert status_map[k2["id"]] == "ACTIVE"
 
+    # Exhausted quota with auto_disable=True permanently disables the key until user re-enables it
+    pool.report_key_error(k2["id"], is_rate_limit=True, auto_disable=True)
+    status_map2 = {k["id"]: k["status"] for k in pool.list_keys("gemini")}
+    assert status_map2[k2["id"]] == "DISABLED"
+    assert pool.acquire_key("gemini") is None
+
 
 def test_integrations_api_local_host_and_mcp_configs(tmp_path: Path, monkeypatch) -> None:
     test_store = GraphStore(tmp_path / "int_api.db")

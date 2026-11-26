@@ -370,11 +370,18 @@ async def run_layer3_collectors(
                         if mdl != models_to_try[-1]:
                             continue
                         if pool_key:
-                            int_store.report_key_error(pool_key["id"], is_rate_limit=True, cooldown_sec=60.0)
+                            int_store.report_key_error(pool_key["id"], is_rate_limit=True, auto_disable=True)
+                        bb.log(
+                            "CollectorAgent",
+                            "KEY_AUTO_DISABLED",
+                            f"Tự động tắt Key [{key_label}] do hết quota toàn bộ model (HTTP 429) -> Xoay sang key kế tiếp.",
+                        )
                         rotate_next_key = True
                         break
                     if pool_key:
-                        int_store.report_key_error(pool_key["id"], is_rate_limit=False)
+                        int_store.report_key_error(
+                            pool_key["id"], is_rate_limit=False, auto_disable=(code in (401, 403))
+                        )
                     bundle.google_ai_error = f"Key [{key_label}] lỗi HTTP {code}: {err_snippet}"
                     bb.log("CollectorAgent", "KEY_ROTATION_FAILOVER", f"{bundle.google_ai_error} -> Xoay sang key kế tiếp.")
                     rotate_next_key = True

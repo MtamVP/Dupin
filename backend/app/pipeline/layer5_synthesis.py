@@ -174,11 +174,16 @@ async def run_layer5_synthesis(
                         # Per-model 429 quota: try next Gemini model on same key before burning/rotating key
                         continue
                     if synth_key_obj:
-                        int_store.report_key_error(synth_key_obj["id"], is_rate_limit=(code == 429))
+                        int_store.report_key_error(
+                            synth_key_obj["id"],
+                            is_rate_limit=(code == 429),
+                            auto_disable=(code in (401, 403, 429)),
+                        )
                     bb.log(
                         "ReaderAgent",
                         "SYNTHESIS_KEY_ROTATION",
-                        f"Key [{synth_key_label}] lỗi HTTP {code} ({sm}) -> Xoay sang key Gemini kế tiếp.",
+                        f"Key [{synth_key_label}] lỗi HTTP {code} ({sm})"
+                        + (" -> Tự động tắt key hết quota & xoay sang key kế tiếp." if code in (401, 403, 429) else " -> Xoay sang key Gemini kế tiếp."),
                     )
                     rotate_synth_key = True
                     break
