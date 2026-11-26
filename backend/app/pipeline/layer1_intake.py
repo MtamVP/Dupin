@@ -916,6 +916,7 @@ def parse_user_prompt(prompt: str) -> dict[str, Any]:
             "đại học", "dai hoc", "trường", "thpt", "thcs", "học viện", "hoc vien",
             "công ty", "cong ty", "tập đoàn", "tap doan", "university", "institute", "college",
             "school", "academy", "polytechnic", "laboratory", "corp", "inc", "ltd", "llc", "gmbh",
+            "rmit", "hcmut", "hcmus", "hcmussh", "hust", "ptit",
         )
         is_unaccented_school_phrase = bool(
             re.search(r"\btruong\s+(?:dh|dai\s+hoc|thpt|thcs|tieu\s+hoc|cao\s+dang|trung\s+cap|quoc\s+te|chuyen)\b", norm)

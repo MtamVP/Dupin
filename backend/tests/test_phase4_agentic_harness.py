@@ -221,6 +221,9 @@ async def test_atomic_mcp_tools_exposed_and_callable(tmp_path: Path) -> None:
     assert "dupin_plan_selectivity_queries" in names
     assert "dupin_read_doc_cached" in names
     assert "dupin_search_wayback_cdx" in names
+    assert "dupin_search_web" in names
+    assert "dupin_scan_portal_3format" in names
+    assert len(names) >= 16
 
     plan_res = await handle_mcp_request(
         {
@@ -237,3 +240,57 @@ async def test_atomic_mcp_tools_exposed_and_callable(tmp_path: Path) -> None:
     payload = json.loads(plan_res["result"]["content"][0]["text"])
     assert payload["recommended_playbook"] == "container_first_roster"
     assert payload["name_classification"]["mode"] == "ambiguous_union"
+
+    # Disjoint-context check: RMIT Vietnam must be classified as Org (stage_uni), not Location ('vietnam')
+    plan_rmit = await handle_mcp_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "dupin_plan_selectivity_queries",
+                "arguments": {"prompt": "Trần Gia Mẫu, 31/07/2007, THPT Lê Quý Đôn TP.HCM, RMIT Vietnam"},
+            },
+        },
+        store,
+    )
+    p_rmit = json.loads(plan_rmit["result"]["content"][0]["text"])
+    stages = {g["stage"] for g in p_rmit["context_groups"]}
+    assert "stage_high" in stages and "stage_university" in stages
+
+
+@pytest.mark.asyncio
+async def test_harness_v2_json_self_repair_and_working_memory_telemetry(tmp_path: Path) -> None:
+    """Verify Harness v2 repairs malformed small-model JSON in 1 retry and exposes L2 rejection telemetry."""
+    from app.core.anchor_decoder import decode_high_entropy_anchors
+
+    db_path = tmp_path / "harness_v2.db"
+    parsed = parse_user_prompt("Trần Gia Mẫu, 31/07/2007, RMIT Vietnam, @giamau_dev")
+    ctx = InvestigationContext(
+        workspace_id="ws-v2",
+        raw_prompt="Trần Gia Mẫu, 31/07/2007, RMIT Vietnam, @giamau_dev",
+        parsed=parsed,
+        anchors=decode_high_entropy_anchors(""),
+        region="vn",
+        target_name=parsed["target_name"],
+    )
+    gk = OuterGatekeeper(ctx)
+    gk._record_reject("dob_mismatch_veto")
+
+    seen_prompts: list[str] = []
+    call_idx = 0
+
+    async def flaky_small_llm(sys_p: str, user_p: str) -> str:
+        nonlocal call_idx
+        call_idx += 1
+        seen_prompts.append(user_p)
+        if call_idx == 1:
+            return "Sorry, let me think about searching first..."  # malformed non-JSON
+        return json.dumps({"thought": "Verified enough", "missing_clue": "", "tool": "none", "args": {}, "stop": True})
+
+    harness = AgenticOSINTHarness(ctx=ctx, gatekeeper=gk, db_path=db_path, max_steps=2, llm_fn=flaky_small_llm)
+    report = await harness.run()
+    assert report.stop_reason == "agent_satisfied"
+    assert call_idx == 2
+    assert "dob_mismatch_veto" in seen_prompts[0]
+    assert "giamau_dev" in seen_prompts[0]

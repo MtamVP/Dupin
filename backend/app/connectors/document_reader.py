@@ -437,11 +437,47 @@ async def fetch_and_inspect_document(
         if "pdf" in ctype or low_path.endswith(".pdf") or raw[:4] == b"%PDF":
             if doc_cache is not None:
                 full_text, meta = _extract_full_text_from_pdf(raw)
-                if full_text and not meta.get("scanned_pages_detected"):
+                doc_kind = "pdf"
+                # Native Gemini PDF OCR fallback when PDF is image-scanned (<= 8MB) & Cloud-AI is allowed
+                if meta.get("scanned_pages_detected") and len(raw) <= 8_000_000 and db_path is not None:
+                    try:
+                        import base64
+                        from app.core.key_pool import IntegrationStore, is_zero_cloud_ai_mode
+                        from app.core.llm_provider import GeminiProvider
+
+                        o_store = IntegrationStore(db_path)
+                        o_cfg = o_store.get_local_config()
+                        if not is_zero_cloud_ai_mode(o_cfg.active_mode):
+                            o_key = o_store.acquire_key("gemini")
+                            if o_key and o_key.get("api_key"):
+                                pdf_b64 = base64.b64encode(raw).decode("ascii")
+                                term_hint = ", ".join(target_terms[:4]) if target_terms else "danh sách học sinh/sinh viên"
+                                ocr_prompt = (
+                                    "Trích xuất chính xác các dòng văn bản/bảng danh sách trong tài liệu PDF scan này "
+                                    f"(ưu tiên giữ nguyên tiêu đề cột và các dòng liên quan tới: {term_hint}). "
+                                    "Mỗi dòng bảng viết trên 1 dòng ngăn cách bởi dấu ' | ', không bịa đặt."
+                                )
+                                for om in ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"):
+                                    try:
+                                        ocr_txt = await GeminiProvider(
+                                            o_key["api_key"], om, timeout=25.0
+                                        ).analyze_image_and_text(
+                                            ocr_prompt, pdf_b64, mime_type="application/pdf", client=client
+                                        )
+                                        if ocr_txt and len(ocr_txt.strip()) >= 20:
+                                            full_text = ocr_txt.strip()
+                                            doc_kind = "pdf_ocr"
+                                            meta["ocr_used"] = True
+                                            break
+                                    except Exception:
+                                        continue
+                    except Exception:
+                        pass
+                if full_text and (not meta.get("scanned_pages_detected") or meta.get("ocr_used")):
                     doc_cache.put(
                         url=clean_url,
                         content_sha256=csha,
-                        doc_type="pdf",
+                        doc_type=doc_kind,
                         extracted_text=full_text,
                         metadata=meta,
                         etag=etag_val,

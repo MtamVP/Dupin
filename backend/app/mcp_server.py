@@ -192,6 +192,33 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "required": ["url_or_domain"],
         },
     },
+    {
+        "name": "dupin_search_web",
+        "description": "Execute a single atomic public web search (Serper/SearXNG/ddgs) with optional Layer 2 Gatekeeper filtering and rejection telemetry.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "target_prompt": {"type": "string", "description": "Optional target clues for L2 Gatekeeper scoring/filtering."},
+                "max_results": {"type": "integer", "default": 12},
+                "region": {"type": "string", "default": "auto"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "dupin_scan_portal_3format",
+        "description": "Scan a public school/org portal page across all 3 formats (HTML tables, embedded PDF/XLSX links, and raster table images via OCR), backed by Phase 1 DocumentCache.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "target_terms": {"type": "array", "items": {"type": "string"}},
+                "birth_year": {"type": "integer"},
+            },
+            "required": ["url"],
+        },
+    },
 ]
 
 
@@ -467,6 +494,73 @@ async def handle_mcp_request(request: dict[str, Any], store: GraphStore) -> dict
                 args["url_or_domain"],
                 from_year=args.get("from_year"),
                 to_year=args.get("to_year"),
+            )
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}]},
+            }
+
+        if tool_name == "dupin_search_web":
+            from app.connectors.web_search import WebSearchConnector
+            from app.pipeline.layer1_intake import parse_user_prompt
+            from app.pipeline.layer2_gatekeeper import _evaluate_relevance_detailed
+
+            query = str(args.get("query") or "").strip()
+            max_res = max(1, min(int(args.get("max_results") or 12), 20))
+            region = str(args.get("region") or "auto")
+            target_prompt = str(args.get("target_prompt") or "").strip()
+            ws_doc = await WebSearchConnector(store.db_path).collect(query, max_results=max_res, region=region)
+            raw_results = ws_doc.metadata.get("results", [])
+            parsed_gate = parse_user_prompt(target_prompt) if target_prompt else None
+            admitted: list[dict[str, Any]] = []
+            rejected_by_reason: dict[str, int] = {}
+            for r in raw_results:
+                title = str(r.get("title") or "")
+                url = str(r.get("url") or "")
+                snippet = str(r.get("snippet") or "")
+                if parsed_gate:
+                    dec = _evaluate_relevance_detailed(f"{title} {snippet}", url, parsed_gate)
+                    if not dec.accepted:
+                        rk = dec.reject_reason or "no_target_match"
+                        rejected_by_reason[rk] = rejected_by_reason.get(rk, 0) + 1
+                        continue
+                    admitted.append(
+                        {
+                            "title": title[:140],
+                            "url": url,
+                            "snippet": snippet[:260],
+                            "match_score": dec.score,
+                            "matched_clues": dec.matched_clues,
+                        }
+                    )
+                else:
+                    admitted.append({"title": title[:140], "url": url, "snippet": snippet[:260]})
+            if parsed_gate:
+                admitted.sort(key=lambda x: x.get("match_score", 0), reverse=True)
+            out = {
+                "ok": True,
+                "query": query,
+                "engines_used": ws_doc.metadata.get("engines_used", []),
+                "raw_count": len(raw_results),
+                "admitted_count": len(admitted),
+                "rejected_by_reason": rejected_by_reason,
+                "results": admitted[:10],
+            }
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]},
+            }
+
+        if tool_name == "dupin_scan_portal_3format":
+            from app.connectors.document_reader import scan_roster_portal_page
+
+            res = await scan_roster_portal_page(
+                args["url"],
+                target_terms=args.get("target_terms") or [],
+                birth_year=args.get("birth_year"),
+                db_path=store.db_path,
             )
             return {
                 "jsonrpc": "2.0",

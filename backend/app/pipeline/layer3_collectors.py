@@ -895,6 +895,38 @@ async def run_layer3_collectors(
                     "branches": [],
                 }
 
+            # Stage 3F: Bounded Model-Agnostic Agentic OSINT Harness Escalation
+            # Activates automatically in live deep_mode ONLY when deterministic Stage 3E has < 2 high-confidence
+            # hits (score >= 4) and wall-clock budget remains, letting the LLM act as a bounded tactical detective.
+            strong_hits_so_far = sum(1 for s in gatekeeper.ranked_sources if int(s.get("match_score", 0)) >= 4)
+            stage3f_elapsed = time.perf_counter() - stage3e_start
+            if client is None and strong_hits_so_far < 2 and stage3f_elapsed < 45.0:
+                try:
+                    from app.pipeline.agentic_harness import AgenticOSINTHarness
+
+                    harness = AgenticOSINTHarness(
+                        ctx=ctx,
+                        gatekeeper=gatekeeper,
+                        db_path=store.db_path,
+                        max_steps=3,
+                    )
+                    h_report = await harness.run()
+                    if h_report.steps_executed > 0:
+                        bb.log(
+                            "AgenticHarness",
+                            "HARNESS_V2_ESCALATION",
+                            f"Model Harness ({h_report.mode_used} · {h_report.playbook}) chạy {h_report.steps_executed} bước "
+                            f"({h_report.stop_reason})",
+                        )
+                        for idx_h, h_step in enumerate(h_report.steps, start=1):
+                            bb.log(
+                                "AgenticHarness",
+                                f"STEP_{idx_h}_{str(h_step.get('tool', 'NONE')).upper()}",
+                                f"{str(h_step.get('thought', ''))[:140]} -> admitted={(h_step.get('observation') or {}).get('l2_admitted', 0)}",
+                            )
+                except Exception:
+                    pass
+
     # Finalize Layer 2 Gatekeeper ranking & pruning before handing off to Layer 4 Deep Core!
     ranked_sources, relevant_docs = gatekeeper.finalize_and_prune()
     if gatekeeper.telemetry.rejected_count > 0:

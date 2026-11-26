@@ -36,12 +36,14 @@ from app.pipeline.models import InvestigationContext
 from app.pipeline.query_planner import build_selectivity_query_plan
 
 
-AGENTIC_SYSTEM_PROMPT = """You are Dupin, a disciplined public-OSINT detective agent operating inside a strict Harness.
+AGENTIC_SYSTEM_PROMPT = """You are Dupin, a disciplined public-OSINT detective agent operating inside a strict Model Harness.
 Follow these general reasoning principles (domain-agnostic, never fabricate):
 1. Selectivity-First: prefer Tier 0 unique anchors (ID, email, phone, handle) or bounded List-Emitting containers over broad web queries. For Profile-Emitting private companies, cross-search public profiles instead of hunting non-existent employee rosters.
 2. Disjoint-Context Partitioning: NEVER blindly AND separate life stages (e.g. previous org + current org) in one query.
 3. Historical Gaps: If stage T has no live web hits, consider `search_wayback_cdx` or search stage T+1 documents that cite stage T origin (admissions, CVs, bios). If still no digitized trace exists, stop and report honestly.
 4. Anti-Silent-Drift: When working from a 2-word partial name and >=2 candidates match, STOP and ask the user via Co-Steer rather than guessing.
+5. Adversarial / Deception Cross-Verification: Treat self-reported social-media bio/OCR claims as high-prior hypotheses, NOT absolute truth. Always cross-verify against independent official records (.edu.vn, press, registries); if a conflict appears, prefer verified official records and stop or pivot rather than trusting a potentially spoofed bio.
+6. Use L2 Rejection Telemetry: Inspect `l2_rejected_by_reason` (e.g. `dob_mismatch_veto`, `no_target_match`) to diagnose why prior queries missed and adapt your next query/tool instead of repeating similar searches.
 
 Available tools:
 - `search_web`: {"query": "<search query>", "max_results": 12}
@@ -512,12 +514,34 @@ class AgenticOSINTHarness:
             )
             return txt, f"ollama_local:{local_cfg.ollama_model}"
 
-        key_obj = int_store.acquire_key("gemini")
-        if key_obj and key_obj.get("api_key"):
-            txt = await GeminiProvider(key_obj["api_key"], "gemini-3.5-flash-lite").generate(
-                user_state_prompt, system=AGENTIC_SYSTEM_PROMPT
-            )
-            return txt, "gemini_pool"
+        active_keys = [k for k in int_store.list_keys("gemini") if k.get("enabled")]
+        max_k = max(1, min(len(active_keys), 6))
+        tried_ids: set[str] = set()
+        model_chain = ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite")
+        for _ in range(max_k):
+            key_obj = int_store.acquire_key("gemini")
+            if not key_obj or not key_obj.get("api_key") or key_obj["id"] in tried_ids:
+                break
+            tried_ids.add(key_obj["id"])
+            for mdl in model_chain:
+                try:
+                    txt = await GeminiProvider(key_obj["api_key"], mdl, timeout=20.0).generate(
+                        user_state_prompt, system=AGENTIC_SYSTEM_PROMPT, temperature=0.1
+                    )
+                    if txt:
+                        return txt, f"gemini_pool:{mdl}"
+                except httpx.HTTPStatusError as exc:
+                    code = exc.response.status_code
+                    if code in (400, 404, 503):
+                        continue
+                    if code == 429 and mdl != model_chain[-1]:
+                        continue
+                    int_store.report_key_error(
+                        key_obj["id"], is_rate_limit=(code == 429), auto_disable=(code in (401, 403, 429))
+                    )
+                    break
+                except Exception:
+                    continue
 
         # Fallback to Ollama if no cloud key configured
         try:
@@ -536,17 +560,28 @@ class AgenticOSINTHarness:
                 "url": s.get("url", ""),
                 "score": s.get("match_score", 0),
                 "clues": s.get("matched_clues", [])[:4],
+                "deep_inspected": bool(s.get("deep_inspected")),
             }
             for s in sorted(self.gatekeeper.ranked_sources, key=lambda x: x.get("match_score", 0), reverse=True)[:5]
         ]
+        anchors = self.ctx.anchors or {}
         state = {
             "target_name": self.ctx.target_name,
             "birth_date": self.ctx.parsed.get("birth_date"),
             "birth_year": self.ctx.parsed.get("birth_year"),
             "organizations": self.ctx.parsed.get("organizations", [])[:5],
+            "locations": self.ctx.parsed.get("locations", [])[:3],
+            "aliases": self.ctx.parsed.get("aliases", [])[:4],
+            "negative_keywords": self.ctx.parsed.get("negative_keywords", [])[:5],
+            "decoded_anchors": {
+                "student_ids": [s.get("student_id") for s in anchors.get("student_ids", [])[:3]],
+                "emails": [e.get("email") for e in anchors.get("emails", [])[:2]],
+                "class_codes": anchors.get("class_codes", [])[:3],
+            },
             "playbook": plan_summary["recommended_playbook"],
             "name_mode": plan_summary["name_mode"],
             "context_groups": plan_summary["context_groups"],
+            "l2_rejected_by_reason": dict(self.gatekeeper.telemetry.rejected_by_reason),
             "current_top_l2_sources": top_sources,
             "steps_taken": [
                 {
@@ -591,8 +626,17 @@ class AgenticOSINTHarness:
 
             decision = _parse_agent_json_decision(raw_reply)
             if not decision:
-                report.stop_reason = "invalid_json_output"
-                break
+                # 1-shot JSON self-repair retry for small local models (4B-7B)
+                repair_prompt = (
+                    f"{mem}\n\nYour previous reply was not valid JSON. "
+                    'Reply ONLY with a single JSON object: {"thought":"...","missing_clue":"...","tool":"search_web|read_doc_cached|scan_portal_3format|search_wayback_cdx|scan_username_maigret|decode_anchors|none","args":{},"stop":false}'
+                )
+                repaired_raw, mode_used = await self._call_llm(repair_prompt)
+                report.mode_used = mode_used
+                decision = _parse_agent_json_decision(repaired_raw)
+                if not decision:
+                    report.stop_reason = "invalid_json_output"
+                    break
 
             if decision["stop"] or decision["tool"].lower() in ("none", "stop", ""):
                 report.steps.append({**decision, "observation": {"stopped": True}})
