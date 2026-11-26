@@ -360,23 +360,16 @@ async def run_layer3_collectors(
                         bb.log("CollectorAgent", "MODEL_FALLBACK", f"{bundle.google_ai_error} -> Tự động thử model kế tiếp.")
                         continue
                     if code == 429:
-                        bundle.google_ai_error = (
-                            f"Key [{key_label}] ({mdl}) hết quota google_search (HTTP 429) -> "
-                            "Thử model/key kế tiếp."
-                        )
-                        bb.log("CollectorAgent", "GOOGLE_SEARCH_QUOTA_FALLBACK", bundle.google_ai_error)
-                        # Try next model on this key first (Gemini quotas are often per-model);
-                        # if this was the last model in chain, put key into cooldown and rotate!
-                        if mdl != models_to_try[-1]:
-                            continue
-                        if pool_key:
-                            int_store.report_key_error(pool_key["id"], is_rate_limit=True, auto_disable=True)
+                        # Google Search Grounding (`tools: google_search`) has a separate paid/tight quota
+                        # (often limit=0 on Free/Express keys) even when normal Vision OCR & Layer 5 text
+                        # generation are 100% HTTP 200 OK! NEVER auto-disable or burn healthy keys here;
+                        # gracefully hand off search to Serper/SearXNG and preserve all keys for L1/L5.
                         bb.log(
                             "CollectorAgent",
-                            "KEY_AUTO_DISABLED",
-                            f"Tự động tắt Key [{key_label}] do hết quota toàn bộ model (HTTP 429) -> Xoay sang key kế tiếp.",
+                            "GOOGLE_SEARCH_QUOTA_FALLBACK",
+                            f"Key [{key_label}] không có quota tool google_search (HTTP 429) -> Chuyển sang Serper/SearXNG + giữ nguyên key cho Vision/Tổng hợp.",
                         )
-                        rotate_next_key = True
+                        rotate_next_key = False
                         break
                     if pool_key:
                         int_store.report_key_error(

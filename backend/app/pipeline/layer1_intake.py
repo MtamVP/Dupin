@@ -1156,7 +1156,6 @@ async def run_layer1_intake(
                                 "gemini-3.6-flash",
                                 "gemini-3.5-flash-lite",
                                 "gemini-3.1-flash-lite",
-                                "gemini-2.5-flash",
                             )
                             if m
                         )
