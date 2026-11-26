@@ -271,7 +271,56 @@ async def run_reader_and_critic_pipeline(
 
 
 async def handle_mcp_request(request: dict[str, Any], store: GraphStore) -> dict[str, Any]:
-    """Process a JSON-RPC 2.0 MCP request (`initialize`, `tools/list`, `tools/call`)."""
+    """Process a JSON-RPC 2.0 MCP request (`initialize`, `tools/list`, `tools/call`) with live stderr audit logging."""
+    import time as _time
+
+    method = request.get("method", "")
+    params = request.get("params") or {}
+    is_tool_call = method == "tools/call"
+    tool_name = str(params.get("name") or "") if is_tool_call else ""
+    t0 = _time.perf_counter()
+    if is_tool_call:
+        raw_args = json.dumps(params.get("arguments") or {}, ensure_ascii=False)
+        print(f"[MCP LIVE ▶] {tool_name} | args={raw_args[:240]}", file=sys.stderr, flush=True)
+
+    resp = await _dispatch_mcp_request(request, store)
+
+    if is_tool_call:
+        elapsed_ms = int((_time.perf_counter() - t0) * 1000)
+        summary = "error" if "error" in resp else "ok"
+        try:
+            txt = resp.get("result", {}).get("content", [{}])[0].get("text", "")
+            parsed_out = json.loads(txt) if txt else {}
+            if isinstance(parsed_out, dict):
+                if "admitted_count" in parsed_out:
+                    summary = (
+                        f"engines={parsed_out.get('engines_used')} admitted={parsed_out.get('admitted_count')}/"
+                        f"{parsed_out.get('raw_count')} rejected={parsed_out.get('rejected_by_reason')}"
+                    )
+                elif "excerpts" in parsed_out:
+                    summary = (
+                        f"ok={parsed_out.get('ok')} doc={parsed_out.get('doc_type')} "
+                        f"ocr={parsed_out.get('ocr_used', False)} cache={parsed_out.get('cache_hit', False)} "
+                        f"excerpts={len(parsed_out.get('excerpts') or [])}"
+                    )
+                elif "snapshots" in parsed_out:
+                    summary = f"ok={parsed_out.get('ok')} snapshots={len(parsed_out.get('snapshots') or [])}"
+                elif "recommended_playbook" in parsed_out:
+                    summary = (
+                        f"playbook={parsed_out.get('recommended_playbook')} "
+                        f"queries={len(parsed_out.get('ordered_queries') or [])}"
+                    )
+                elif "profiles" in parsed_out or "found_profiles" in parsed_out:
+                    profs = parsed_out.get("profiles") or parsed_out.get("found_profiles") or []
+                    summary = f"profiles={len(profs)}"
+        except Exception:
+            pass
+        print(f"[MCP LIVE ✔] {tool_name} | {elapsed_ms}ms | {summary}", file=sys.stderr, flush=True)
+    return resp
+
+
+async def _dispatch_mcp_request(request: dict[str, Any], store: GraphStore) -> dict[str, Any]:
+    """Internal JSON-RPC 2.0 MCP dispatcher."""
     req_id = request.get("id")
     method = request.get("method", "")
     params = request.get("params") or {}
