@@ -975,6 +975,44 @@ def parse_user_prompt(prompt: str) -> dict[str, Any]:
                     keywords.append(maj_val)
             continue
 
+        # Parenthetical alternate name / alias / year / org on the primary subject:
+        # e.g. "Zhang Xin Hai (Oliver Zhang)" -> target_name="Zhang Xin Hai", aliases=["Oliver Zhang"]
+        # e.g. "Nguyễn Văn A (2007)" -> target_name="Nguyễn Văn A", birth_year=2007
+        if not target_name and idx == 0 and "(" in part and part.endswith(")"):
+            m_paren_name = re.match(
+                r"^([A-Za-zÀ-ỹ][A-Za-zÀ-ỹ\s'.\-]{2,45}?)\s*\(([^():]{2,40})\)$",
+                part,
+            )
+            if m_paren_name:
+                main_n = m_paren_name.group(1).strip()
+                alt_n = m_paren_name.group(2).strip()
+                if (
+                    1 <= len(main_n.split()) <= 5
+                    and not _is_non_name_label(main_n)
+                    and not main_n.isdigit()
+                ):
+                    target_name = main_n
+                    alt_low = alt_n.lower()
+                    alt_norm = normalize_text(alt_n)
+                    ndob_alt, nyr_alt = _normalize_dob_safe(alt_n)
+                    if ndob_alt:
+                        birth_date = ndob_alt
+                        birth_year = nyr_alt
+                    elif YEAR_RE.match(alt_n):
+                        if not birth_date:
+                            birth_year = int(alt_n)
+                    elif any(h in alt_low or h in alt_norm for h in ORG_HINTS):
+                        c_orgs, _ = _clean_org_and_extract_major(alt_n)
+                        for co in c_orgs:
+                            if not any(normalize_text(co) == normalize_text(x) for x in organizations):
+                                organizations.append(co)
+                    elif any(h in alt_low or h in alt_norm for h in LOC_HINTS):
+                        if not any(normalize_text(alt_n) == normalize_text(x) for x in locations):
+                            locations.append(alt_n)
+                    elif alt_n and not alt_n.isdigit() and alt_n not in aliases:
+                        aliases.append(alt_n)
+                    continue
+
         # Skip metadata labels like "giới tính Nữ", "nơi sinh ..." from becoming target_name
         if _is_non_name_label(part):
             keywords.append(part)

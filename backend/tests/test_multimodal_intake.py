@@ -361,3 +361,23 @@ def test_cross_row_dob_veto_long_org_split_and_disambiguation_filter() -> None:
     assert len(cards) == 1
     assert cards[0]["suggested_negative"].upper() != "DANH"
     assert cards[0]["suggested_negative"] == "AEP"
+
+
+def test_parenthetical_alias_name_split_and_gatekeeper_match() -> None:
+    """'Zhang Xin Hai (Oliver Zhang)' must split into target_name='Zhang Xin Hai' and aliases=['Oliver Zhang'],
+    never polluting keywords or causing 0/46 Gatekeeper matches!
+    """
+    from app.pipeline.layer1_intake import parse_user_prompt
+    from app.pipeline.layer2_gatekeeper import score_source_relevance
+
+    parsed = parse_user_prompt("Zhang Xin Hai (Oliver Zhang)")
+    assert parsed["target_name"] == "Zhang Xin Hai"
+    assert "Oliver Zhang" in parsed["aliases"]
+    assert "Zhang Xin Hai (Oliver Zhang)" not in parsed["keywords"]
+
+    ok_alt, score_alt, _ = score_source_relevance(
+        "Oliver Zhang - Software Engineer at Example Corp",
+        "https://www.linkedin.com/in/oliver-zhang",
+        parsed,
+    )
+    assert ok_alt is True and score_alt >= 4
