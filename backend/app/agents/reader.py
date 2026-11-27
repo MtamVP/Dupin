@@ -426,11 +426,14 @@ class ReaderAgent:
                         )
                     )
 
-            for phone in sorted(set(VN_PHONE_RE.findall(sent))):
+            for m_ph in VN_PHONE_RE.finditer(sent):
+                phone = m_ph.group(0)
+                prefix_ctx = sent[max(0, m_ph.start() - 18) : m_ph.start()].lower()
+                is_tax_id = bool(re.search(r"(?:mst|msdn|mã\s*số\s*thuế|ma\s*so\s*thue|tax\s*id)[:\s\-]*$", prefix_ctx))
                 claims.append(
                     FeatureClaim(
                         category=FeatureCategory.TECHNICAL_ARTIFACT,
-                        key="public_phone",
+                        key="tax_id" if is_tax_id else "public_phone",
                         value=phone,
                         confidence=0.90,
                         source_url=source_url,
