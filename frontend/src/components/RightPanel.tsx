@@ -65,7 +65,7 @@ export function RightPanel({
   const [sourceUrl, setSourceUrl] = useState('')
   const [manualNotice, setManualNotice] = useState('')
   const [redactExport, setRedactExport] = useState(false)
-  const [exportFormat, setExportFormat] = useState<'ai-pdf' | 'docx' | 'pdf' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix'>('ai-pdf')
+  const [exportFormat, setExportFormat] = useState<'ai-pdf' | 'ai-html' | 'ai-docx' | 'pdf' | 'docx' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix'>('ai-pdf')
   const [exportLoading, setExportLoading] = useState(false)
   const [inspectLoading, setInspectLoading] = useState(false)
   const [inspectError, setInspectError] = useState('')
@@ -227,22 +227,31 @@ export function RightPanel({
     }
   }
 
-  async function triggerExport(kind: 'ai-pdf' | 'docx' | 'pdf' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix' = exportFormat) {
+  async function triggerExport(kind: 'ai-pdf' | 'ai-html' | 'ai-docx' | 'pdf' | 'docx' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix' = exportFormat) {
     if (!workspaceId) return
     const params = new URLSearchParams({
       verified_only: 'true',
       deep_read: 'true',
     })
     if (redactExport) params.set('redact', 'true')
-    const url = `/api/workspaces/${workspaceId}/export/${kind}?${params.toString()}`
-    if (kind === 'ai-pdf') {
+    let endpointKind: string = kind
+    if (kind === 'ai-html') {
+      endpointKind = 'html'
+      params.set('use_ai', 'true')
+    } else if (kind === 'ai-docx') {
+      endpointKind = 'docx'
+      params.set('use_ai', 'true')
+    }
+    const url = `/api/workspaces/${workspaceId}/export/${endpointKind}?${params.toString()}`
+    if (kind === 'ai-pdf' || kind === 'ai-docx') {
       setExportLoading(true)
       try {
         const resp = await fetch(url)
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
         const cdisp = resp.headers.get('Content-Disposition') || ''
         const mFile = cdisp.match(/filename="([^"]+)"/)
-        const filename = mFile?.[1] || `Ho_So_Tin_Mat_${workspaceId.slice(0, 8)}.pdf`
+        const fallbackExt = kind === 'ai-docx' ? 'docx' : 'pdf'
+        const filename = mFile?.[1] || `Ho_So_Chuyen_An_${workspaceId.slice(0, 8)}.${fallbackExt}`
         const blob = await resp.blob()
         const dlUrl = URL.createObjectURL(blob)
         const a = document.createElement('a')
@@ -341,22 +350,28 @@ export function RightPanel({
                 }}
               >
                 <option value="ai-pdf" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'PDF Hồ sơ Mật · AI Tổng hợp (.pdf)' : 'Classified PDF · AI Brief (.pdf)'}
+                  {lang === 'vi' ? 'PDF Chuyên án · AI Tổng hợp (.pdf)' : 'Case-File PDF · AI Brief (.pdf)'}
+                </option>
+                <option value="ai-html" style={{ background: 'var(--color-surface-card)' }}>
+                  {lang === 'vi' ? 'HTML In A4 Chuyên án · AI (.html)' : 'Case-File A4 HTML · AI (.html)'}
+                </option>
+                <option value="ai-docx" style={{ background: 'var(--color-surface-card)' }}>
+                  {lang === 'vi' ? 'Word Chuyên án · AI (.docx)' : 'Case-File Word · AI (.docx)'}
                 </option>
                 <option value="pdf" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'PDF Hồ sơ Mật · Cục bộ (.pdf)' : 'Classified PDF · Local (.pdf)'}
+                  {lang === 'vi' ? 'PDF Chuyên án · Cục bộ (.pdf)' : 'Case-File PDF · Local (.pdf)'}
                 </option>
                 <option value="docx" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'Word · Hồ sơ Tổng hợp (.docx)' : 'Word · Case Dossier (.docx)'}
+                  {lang === 'vi' ? 'Word Chuyên án · Cục bộ (.docx)' : 'Case-File Word · Local (.docx)'}
                 </option>
                 <option value="html" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'Báo cáo In Hồ sơ Mật (.html)' : 'Print Classified Report (.html)'}
+                  {lang === 'vi' ? 'HTML In A4 Chuyên án · Cục bộ (.html)' : 'Case-File A4 HTML · Local (.html)'}
                 </option>
                 <option value="xlsx" style={{ background: 'var(--color-surface-card)' }}>
                   {lang === 'vi' ? 'Excel · 4 Sheet Tổng hợp (.xlsx)' : 'Excel · 4-Sheet Dossier (.xlsx)'}
                 </option>
                 <option value="obsidian" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'Obsidian (.md · Đọc sâu)' : 'Obsidian (.md · Deep Read)'}
+                  {lang === 'vi' ? 'Obsidian / Markdown (.md)' : 'Obsidian / Markdown (.md)'}
                 </option>
                 <option value="csv" style={{ background: 'var(--color-surface-card)' }}>
                   {lang === 'vi' ? 'Bảng CSV (.csv)' : 'CSV Table (.csv)'}

@@ -751,23 +751,31 @@ async def _dispatch_mcp_request(request: dict[str, Any], store: GraphStore) -> d
             red_q = "&redact=true" if redact else ""
             bundle["export_files"] = {
                 "ai_pdf": {
-                    "filename": build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Tin_Mat", redact=redact),
+                    "filename": build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Chuyen_An", redact=redact),
                     "url": f"/api/workspaces/{ws_id}/export/ai-pdf?verified_only=true{red_q}",
                 },
+                "ai_html": {
+                    "filename": build_export_filename(snapshot.workspace.name, "html", prefix="Ho_So_Chuyen_An", redact=redact),
+                    "url": f"/api/workspaces/{ws_id}/export/html?verified_only=true&use_ai=true{red_q}",
+                },
+                "ai_docx": {
+                    "filename": build_export_filename(snapshot.workspace.name, "docx", prefix="Ho_So_Chuyen_An", redact=redact),
+                    "url": f"/api/workspaces/{ws_id}/export/docx?verified_only=true&use_ai=true{red_q}",
+                },
                 "docx": {
-                    "filename": build_export_filename(snapshot.workspace.name, "docx", prefix="Ho_So_Tong_Hop", redact=redact),
+                    "filename": build_export_filename(snapshot.workspace.name, "docx", prefix="Ho_So_Chuyen_An", redact=redact),
                     "url": f"/api/workspaces/{ws_id}/export/docx?verified_only=true{red_q}",
                 },
                 "html": {
-                    "filename": build_export_filename(snapshot.workspace.name, "html", prefix="Ho_So_Tong_Hop", redact=redact),
+                    "filename": build_export_filename(snapshot.workspace.name, "html", prefix="Ho_So_Chuyen_An", redact=redact),
                     "url": f"/api/workspaces/{ws_id}/export/html?verified_only=true{red_q}",
                 },
                 "xlsx": {
-                    "filename": build_export_filename(snapshot.workspace.name, "xlsx", prefix="Ho_So_Tong_Hop", redact=redact),
+                    "filename": build_export_filename(snapshot.workspace.name, "xlsx", prefix="Ho_So_Chuyen_An", redact=redact),
                     "url": f"/api/workspaces/{ws_id}/export/xlsx?verified_only=true{red_q}",
                 },
                 "obsidian": {
-                    "filename": build_export_filename(snapshot.workspace.name, "md", prefix="Ho_So_Tong_Hop", redact=redact),
+                    "filename": build_export_filename(snapshot.workspace.name, "md", prefix="Ho_So_Chuyen_An", redact=redact),
                     "url": f"/api/workspaces/{ws_id}/export/obsidian?verified_only=true{red_q}",
                 },
             }

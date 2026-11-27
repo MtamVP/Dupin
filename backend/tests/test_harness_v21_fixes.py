@@ -217,7 +217,8 @@ def test_classified_intelligence_pdf_renders_valid_unicode_pdf(tmp_path) -> None
     reader = PdfReader(io.BytesIO(pdf_bytes))
     assert len(reader.pages) >= 1
     full_text = "\n".join(p.extract_text() or "" for p in reader.pages)
-    assert "HỒ SƠ PHÂN TÍCH TÌNH BÁO" in full_text or "DUPIN" in full_text
+    assert "HỒ SƠ CHUYÊN ÁN" in full_text or "DUPIN" in full_text
+    assert "TỐI MẬT" not in full_text
     assert "SRC-01" in full_text
 
 
@@ -253,7 +254,7 @@ def test_smart_case_filename_and_mcp_compile_case_dossier(tmp_path) -> None:
     bundle = json.loads(resp["result"]["content"][0]["text"])
     assert bundle["stats"]["chat_turns"] == 2
     assert bundle["stats"]["dossier_items"] == 1
-    assert bundle["export_files"]["ai_pdf"]["filename"].startswith("Ho_So_Tin_Mat_Nguyen_Huy_Cuong_SBS_")
+    assert bundle["export_files"]["ai_pdf"]["filename"].startswith("Ho_So_Chuyen_An_Nguyen_Huy_Cuong_SBS_")
 
 
 

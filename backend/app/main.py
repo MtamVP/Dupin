@@ -1181,21 +1181,36 @@ async def export_workspace_docx(
     workspace_id: str,
     redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
     verified_only: bool = Query(True, description="Export only user-verified dossier items and verified claims"),
+    use_ai: bool = Query(False, description="Synthesize structured Chuyên án 0-9 report with Gemini AI"),
 ) -> Response:
-    """Deep-read confirmed PDF/XLSX/Scribd/Studocu documents and export a formatted Word (.docx) dossier report."""
+    """Export a Chuyên án 0 → 9 Word (.docx) dossier report (local deterministic or AI-synthesized)."""
+    from app.core.classified_pdf_exporter import (
+        _build_fallback_brief,
+        _build_source_registry,
+        render_case_dossier_docx,
+        synthesize_ai_intelligence_brief,
+    )
+
     snapshot = store.get_graph(workspace_id)
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    clean = redact_pii if redact else (lambda x: str(x or ""))
     dossier = store.list_dossier_items(workspace_id)
+    chat_messages = store.list_chat_messages(workspace_id)
     deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
-    docx_bytes = export_verified_docx(
-        snapshot,
-        dossier,
-        deep_docs,
-        redact=redact,
-        verified_only=verified_only,
-    )
-    fname = build_export_filename(snapshot.workspace.name, "docx", prefix="Ho_So_Tong_Hop", redact=redact)
+    if use_ai:
+        brief, registry, url_to_code = await synthesize_ai_intelligence_brief(
+            snapshot, dossier, chat_messages, deep_docs, db_path=store.db_path, redact=redact
+        )
+    else:
+        registry, url_to_code = _build_source_registry(
+            snapshot, dossier, chat_messages, deep_docs, clean, verified_only=verified_only
+        )
+        brief = _build_fallback_brief(
+            snapshot, dossier, chat_messages, registry, url_to_code, clean, verified_only=verified_only
+        )
+    docx_bytes = render_case_dossier_docx(snapshot, dossier, brief, registry, url_to_code, redact=redact)
+    fname = build_export_filename(snapshot.workspace.name, "docx", prefix="Ho_So_Chuyen_An", redact=redact)
     return Response(
         content=docx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -1209,7 +1224,7 @@ async def export_workspace_pdf(
     redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
     verified_only: bool = Query(True, description="Export only user-verified dossier items and verified claims"),
 ) -> Response:
-    """Render a local deterministic Classified Intelligence Dossier PDF (100% Vietnamese Unicode, zero Cloud AI calls)."""
+    """Render a local deterministic Chuyên án 0 → 9 Case-File PDF (100% Vietnamese Unicode, zero Cloud AI calls)."""
     from app.core.classified_pdf_exporter import (
         _build_fallback_brief,
         _build_source_registry,
@@ -1231,7 +1246,9 @@ async def export_workspace_pdf(
         clean,
         verified_only=verified_only,
     )
-    brief = _build_fallback_brief(snapshot, dossier, chat_messages, registry, url_to_code, clean)
+    brief = _build_fallback_brief(
+        snapshot, dossier, chat_messages, registry, url_to_code, clean, verified_only=verified_only
+    )
     pdf_bytes = render_classified_dossier_pdf(
         snapshot,
         dossier,
@@ -1241,7 +1258,7 @@ async def export_workspace_pdf(
         redact=redact,
         verified_only=verified_only,
     )
-    fname = build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Tin_Mat_Cuc_Bo", redact=redact)
+    fname = build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Chuyen_An_Cuc_Bo", redact=redact)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1254,7 +1271,7 @@ async def export_workspace_classified_ai_pdf(
     workspace_id: str,
     redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
 ) -> Response:
-    """Synthesize an AI Intelligence Brief (using configured API key pool) and render a Classified Intelligence Dossier PDF."""
+    """Synthesize an anti-hallucination Chuyên án 0 → 9 Case-File Brief (Gemini >= 3.1-flash-lite) and render A4 PDF."""
     from app.core.classified_pdf_exporter import (
         render_classified_dossier_pdf,
         synthesize_ai_intelligence_brief,
@@ -1282,7 +1299,7 @@ async def export_workspace_classified_ai_pdf(
         url_to_code,
         redact=redact,
     )
-    fname = build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Tin_Mat", redact=redact)
+    fname = build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Chuyen_An", redact=redact)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1309,7 +1326,7 @@ async def export_workspace_xlsx(
         redact=redact,
         verified_only=verified_only,
     )
-    fname = build_export_filename(snapshot.workspace.name, "xlsx", prefix="Ho_So_Tong_Hop", redact=redact)
+    fname = build_export_filename(snapshot.workspace.name, "xlsx", prefix="Ho_So_Chuyen_An", redact=redact)
     return Response(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1322,23 +1339,44 @@ async def export_workspace_html(
     workspace_id: str,
     redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
     verified_only: bool = Query(True, description="Export only user-verified dossier items and verified claims"),
+    use_ai: bool = Query(False, description="Synthesize structured Chuyên án 0-9 report with Gemini AI"),
 ) -> HTMLResponse:
-    """Deep-read confirmed PDF/XLSX/Scribd/Studocu documents and render a print-ready Classified Editorial HTML report."""
+    """Render a print-ready A4 Chuyên án 0 → 9 Editorial HTML report (local deterministic or AI-synthesized)."""
+    from app.core.classified_pdf_exporter import (
+        _build_fallback_brief,
+        _build_source_registry,
+        render_case_dossier_html,
+        synthesize_ai_intelligence_brief,
+    )
+
     snapshot = store.get_graph(workspace_id)
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    clean = redact_pii if redact else (lambda x: str(x or ""))
     dossier = store.list_dossier_items(workspace_id)
     chat_messages = store.list_chat_messages(workspace_id)
     deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
-    html_str = export_verified_html(
+    if use_ai:
+        brief, registry, url_to_code = await synthesize_ai_intelligence_brief(
+            snapshot, dossier, chat_messages, deep_docs, db_path=store.db_path, redact=redact
+        )
+    else:
+        registry, url_to_code = _build_source_registry(
+            snapshot, dossier, chat_messages, deep_docs, clean, verified_only=verified_only
+        )
+        brief = _build_fallback_brief(
+            snapshot, dossier, chat_messages, registry, url_to_code, clean, verified_only=verified_only
+        )
+    html_str = render_case_dossier_html(
         snapshot,
         dossier,
-        deep_docs,
+        brief,
+        registry,
+        url_to_code,
         redact=redact,
         verified_only=verified_only,
-        chat_messages=chat_messages,
     )
-    fname = build_export_filename(snapshot.workspace.name, "html", prefix="Ho_So_Tin_Mat", redact=redact)
+    fname = build_export_filename(snapshot.workspace.name, "html", prefix="Ho_So_Chuyen_An", redact=redact)
     return HTMLResponse(
         content=html_str,
         headers={"Content-Disposition": f'inline; filename="{fname}"'},
