@@ -221,3 +221,39 @@ def test_classified_intelligence_pdf_renders_valid_unicode_pdf(tmp_path) -> None
     assert "SRC-01" in full_text
 
 
+def test_smart_case_filename_and_mcp_compile_case_dossier(tmp_path) -> None:
+    import asyncio
+    import json
+    from app.core.exporters import build_export_filename
+    from app.core.graph_store import GraphStore
+    from app.core.schemas import WorkspaceCreate
+    from app.mcp_server import handle_mcp_request
+
+    fname = build_export_filename("MCP Case — Nguyễn Huy Cường (SBS) & Tô Mạnh Hùng (SALA)", "pdf", prefix="Ho_So_Tin_Mat")
+    assert fname.startswith("Ho_So_Tin_Mat_Nguyen_Huy_Cuong_SBS_To_Manh_Hung_SALA_")
+    assert fname.endswith(".pdf")
+
+    store = GraphStore(tmp_path / "compile_case.db")
+    ws = store.create_workspace(WorkspaceCreate(name="MCP Case — Nguyễn Huy Cường (SBS)"))
+    store.add_chat_message(ws.id, "user", "Điều tra Nguyễn Huy Cường tại SBS")
+    store.add_chat_message(ws.id, "assistant", "Kết quả xác thực: Phó TGĐ SBS (2009-2011).", payload={"sources": [{"title": "SBS", "url": "https://cafef.vn/sbs"}]})
+    store.add_dossier_item(ws.id, "Ngày sinh", "29/09/1976", source_url="https://cafef.vn/sbs")
+
+    resp = asyncio.run(
+        handle_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {"name": "dupin_compile_case_dossier", "arguments": {"workspace_id": ws.id, "run_ai_summary": False}},
+            },
+            store,
+        )
+    )
+    bundle = json.loads(resp["result"]["content"][0]["text"])
+    assert bundle["stats"]["chat_turns"] == 2
+    assert bundle["stats"]["dossier_items"] == 1
+    assert bundle["export_files"]["ai_pdf"]["filename"].startswith("Ho_So_Tin_Mat_Nguyen_Huy_Cuong_SBS_")
+
+
+

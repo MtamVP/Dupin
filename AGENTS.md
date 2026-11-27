@@ -36,6 +36,7 @@ Khởi chạy server (`uvicorn app.main:app --port 8000`) và gửi POST tới `
 - `stalker_suggest_pivots`: Xếp hạng điểm neo có Độ lợi Thông tin (Information Gain) cao nhất.
 - `dupin_sync_chat_turn`: Đồng bộ 2 chiều nguyên văn câu hỏi của người dùng (`user_prompt`) và báo cáo đầy đủ + nguồn (`assistant_report`, `sources`) trực tiếp lên khung Chat giao diện Dupin (`http://localhost:8000`).
 - `dupin_save_dossier`: Lưu trực tiếp các thông tin đã xác thực vào cột **Hồ sơ (Dossier)** của Dupin Workbench (hỗ trợ cả Mục tiêu chính và thẻ Người liên quan qua `subject_name`, `subject_relation`).
+- `dupin_compile_case_dossier`: Gom toàn bộ lịch sử hội thoại + báo cáo MCP + Hồ sơ (Dossier) + Đồ thị 8 chiều + Tài liệu đọc sâu thành 1 **Unified Case Bundle** (có tùy chọn gọi AI tổng hợp và trả kèm danh sách link xuất file tên chuẩn theo từng cuộc điều tra).
 
 > **Quy tắc Đồng bộ 2 chiều MCP ↔ UI Bắt buộc**: Mỗi khi điều tra qua MCP, AI Agent **PHẢI** gọi `dupin_sync_chat_turn` để đẩy nguyên văn câu hỏi người dùng lên giao diện Dupin ngay khi bắt đầu và đẩy nguyên văn báo cáo + thẻ nguồn khi kết thúc, đồng thời gọi `dupin_save_dossier` để lưu các thông tin đã xác thực vào cột Hồ sơ.
 

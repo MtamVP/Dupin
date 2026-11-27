@@ -53,6 +53,26 @@ def _norm_url(u: str) -> str:
     return str(u or "").strip().rstrip("/").lower()
 
 
+def build_export_filename(
+    workspace_name: str,
+    ext: str,
+    *,
+    prefix: str = "Ho_So_Tong_Hop",
+    redact: bool = False,
+) -> str:
+    """Build a clean, descriptive, case-specific export filename (e.g. `Ho_So_Tin_Mat_Nguyen_Huy_Cuong_SBS_20261127.pdf`)."""
+    raw = str(workspace_name or "Dupin_Case").strip()
+    # Strip internal prefixes like "MCP Case — " or "MCP Audit — "
+    raw = re.sub(r"^(?:MCP\s+(?:Case|Audit)\s*[—\-:]\s*)", "", raw, flags=re.IGNORECASE).strip()
+    ascii_name = strip_vietnamese_accents(raw)
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", ascii_name).strip("_")
+    slug = re.sub(r"_+", "_", slug)[:64].strip("_") or "Dupin_Case"
+    date_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
+    red_tag = "_REDACTED" if redact else ""
+    clean_ext = ext.lstrip(".")
+    return f"{prefix}_{slug}_{date_tag}{red_tag}.{clean_ext}"
+
+
 def _extract_verified_claims(
     snapshot: GraphSnapshot,
     dossier_items: list[dict[str, Any]],
@@ -739,24 +759,63 @@ def export_verified_xlsx(
     redact: bool = False,
     verified_only: bool = True,
 ) -> bytes:
-    """Build a multi-sheet Excel (.xlsx) workbook containing Verified Dossier items, Deep-Read PDF excerpts, and Verified Claims."""
+    """Build a styled multi-sheet Excel (.xlsx) Intelligence Dossier workbook."""
     from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
 
     clean = redact_pii if redact else (lambda x: str(x or ""))
     wb = Workbook()
 
+    hdr_fill = PatternFill(start_color="1C1F24", end_color="1C1F24", fill_type="solid")
+    hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    body_font = Font(name="Calibri", size=10, color="111111")
+
+    def _style_sheet(ws: Any, widths: list[int]) -> None:
+        ws.freeze_panes = "A2"
+        for col_idx, w in enumerate(widths, 1):
+            col_letter = ws.cell(row=1, column=col_idx).column_letter
+            ws.column_dimensions[col_letter].width = w
+            c = ws.cell(row=1, column=col_idx)
+            c.fill = hdr_fill
+            c.font = hdr_font
+            c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        for row in ws.iter_rows(min_row=2):
+            for cell in row:
+                cell.font = body_font
+                cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+
     ws1 = wb.active
     ws1.title = "HoSoDaXacNhan"
-    ws1.append(["Trường thông tin", "Giá trị Đã Xác nhận", "Nguồn kiểm chứng", "Ghi chú"])
+    ws1.append(["Đối tượng", "Vai trò / Quan hệ", "Trường thông tin", "Giá trị Đã Xác thực", "Nguồn kiểm chứng", "Ghi chú"])
     for it in dossier_items:
+        subj = clean(it.get("subject_name") or "").strip() or "Mục tiêu chính"
         ws1.append(
             [
+                subj,
+                clean(it.get("subject_relation", "")),
                 clean(it.get("field_key", "")),
                 clean(it.get("field_value", "")),
                 clean(it.get("source_url", "")),
                 clean(it.get("note", "")),
             ]
         )
+    _style_sheet(ws1, [24, 24, 26, 52, 48, 22])
+
+    ws_edges = wb.create_sheet("LienKet8Chieu")
+    ws_edges.append(["Thực thể nguồn", "Quan hệ", "Thực thể đích", "Độ tin cậy", "Trích dẫn gốc", "Nguồn xác thực"])
+    node_map = {n.id: n.label for n in snapshot.nodes}
+    for e in snapshot.edges:
+        ws_edges.append(
+            [
+                clean(node_map.get(e.source_id, e.source_id)),
+                e.relation,
+                clean(node_map.get(e.target_id, e.target_id)),
+                round(float(e.confidence), 2),
+                clean(e.evidence_quote),
+                clean(e.source_url),
+            ]
+        )
+    _style_sheet(ws_edges, [28, 30, 28, 12, 48, 44])
 
     ws2 = wb.create_sheet("DocSauTaiLieuPDF")
     ws2.append(["Loại tài liệu", "Tiêu đề", "URL", "Trang / Sheet", "Dòng trích xuất khớp mục tiêu", "Ngữ cảnh liền kề"])
@@ -785,6 +844,7 @@ def export_verified_xlsx(
                     clean(doc.get("public_text_summary", "")),
                 ]
             )
+    _style_sheet(ws2, [14, 34, 44, 14, 48, 52])
 
     ws3 = wb.create_sheet("DacTrung8DDaXacThuc")
     ws3.append(["Thực thể", "Nhóm 8D", "Thuộc tính", "Giá trị", "Độ tin cậy", "Nguồn xác thực"])
@@ -799,6 +859,7 @@ def export_verified_xlsx(
                 clean(vc["source_url"]),
             ]
         )
+    _style_sheet(ws3, [26, 20, 22, 46, 12, 44])
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -811,20 +872,60 @@ def export_verified_html(
     deep_docs: list[dict[str, Any]],
     redact: bool = False,
     verified_only: bool = True,
+    chat_messages: Optional[list[dict[str, Any]]] = None,
 ) -> str:
-    """Generate a print-ready Editorial HTML report with full Vietnamese typography and 1-click PDF Print view."""
+    """Generate a print-ready Classified Editorial HTML Intelligence Dossier (`Hồ sơ Tổng hợp`) with `@media print`."""
     clean = redact_pii if redact else (lambda x: str(x or ""))
     esc = lambda x: html_lib.escape(clean(x))
     ws_name = esc(snapshot.workspace.name)
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    now_str = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+    file_no = f"DPN-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{snapshot.workspace.id[:8].upper()}"
     v_claims = _extract_verified_claims(snapshot, dossier_items, verified_only=verified_only)
+    node_map = {n.id: n.label for n in snapshot.nodes}
+
+    def _link_html(url: str) -> str:
+        u = str(url or "").strip()
+        if u.startswith(("http://", "https://")):
+            return f"<a href='{html_lib.escape(u)}' target='_blank' rel='noopener'>{esc(u)}</a>"
+        return esc(u or "Xác nhận thủ công")
 
     dossier_rows = "".join(
-        f"<tr><td><strong>{esc(it.get('field_key', ''))}</strong></td>"
+        f"<tr><td><strong>{esc(it.get('subject_name') or 'Mục tiêu chính')}</strong></td>"
+        f"<td><strong>{esc(it.get('field_key', ''))}</strong></td>"
         f"<td>{esc(it.get('field_value', ''))}</td>"
-        f"<td class='mono'>{esc(it.get('source_url', '') or 'Xác nhận thủ công')}</td></tr>"
+        f"<td class='mono'>{_link_html(it.get('source_url', ''))}</td></tr>"
         for it in dossier_items
-    ) or "<tr><td colspan='3'>Chưa có mục hồ sơ nào được ghim xác nhận.</td></tr>"
+    ) or "<tr><td colspan='4'>Chưa có mục hồ sơ nào được ghim xác nhận.</td></tr>"
+
+    edge_rows = "".join(
+        f"<tr><td><strong>{esc(node_map.get(e.source_id, e.source_id))}</strong></td>"
+        f"<td class='mono'>{html_lib.escape(e.relation)}</td>"
+        f"<td><strong>{esc(node_map.get(e.target_id, e.target_id))}</strong></td>"
+        f"<td>{esc(e.evidence_quote)}</td>"
+        f"<td class='mono'>{_link_html(e.source_url)}</td></tr>"
+        for e in snapshot.edges
+    )
+    edges_section = (
+        f"<h2>II. MA TRẬN LIÊN KẾT THỰC THỂ 8 CHIỀU ({len(snapshot.edges)} LIÊN KẾT)</h2>"
+        f"<table><thead><tr><th style='width:18%'>Thực thể nguồn</th><th style='width:20%'>Quan hệ</th>"
+        f"<th style='width:18%'>Thực thể đích</th><th style='width:24%'>Trích dẫn kiểm chứng</th><th>Nguồn</th></tr></thead>"
+        f"<tbody>{edge_rows}</tbody></table>"
+        if edge_rows
+        else ""
+    )
+
+    chat_blocks: list[str] = []
+    for m in (chat_messages or []):
+        role = "CÂU HỎI / YÊU CẦU ĐIỀU TRA" if m.get("role") == "user" else "BÁO CÁO PHÂN TÍCH (DUPIN / MCP)"
+        body_txt = esc(str(m.get("content") or "")).replace("\n", "<br/>")
+        if body_txt.strip():
+            cls = "chat-user" if m.get("role") == "user" else "chat-assistant"
+            chat_blocks.append(f"<div class='chat-card {cls}'><div class='chat-role'>{role}</div><div>{body_txt}</div></div>")
+    chat_section = (
+        f"<h2>III. TỔNG HỢP DIỄN BIẾN & BÁO CÁO PHIÊN ĐIỀU TRA</h2>{''.join(chat_blocks)}"
+        if chat_blocks
+        else ""
+    )
 
     deep_blocks: list[str] = []
     for idx, doc in enumerate(deep_docs, 1):
@@ -844,62 +945,103 @@ def export_verified_html(
         deep_blocks.append(
             f"<div class='doc-card'>"
             f"<h3>{idx}. [{html_lib.escape(str(doc.get('doc_type', 'PDF')))}] {esc(doc.get('title', ''))}</h3>"
-            f"<div class='meta mono'>{esc(doc.get('url', ''))}</div>"
+            f"<div class='meta mono'>{_link_html(doc.get('url', ''))}</div>"
             + (f"<div class='meta'>{esc(doc.get('header_hint', ''))}</div>" if doc.get("header_hint") else "")
             + ex_items
             + "</div>"
         )
-    deep_html = "".join(deep_blocks) or "<p class='muted'>Không có tài liệu PDF/Excel/Scribd/Studocu nào cần đọc sâu.</p>"
+    deep_section = (
+        f"<h2>IV. TRÍCH XUẤT ĐỌC SÂU TÀI LIỆU PDF / EXCEL / MIRROR</h2>{''.join(deep_blocks)}"
+        if deep_blocks
+        else ""
+    )
 
     claims_rows = "".join(
-        f"<tr><td>{esc(vc['entity'])}</td><td class='mono'>{html_lib.escape(vc['category'])}.{html_lib.escape(vc['key'])}</td>"
-        f"<td>{esc(vc['value'])}</td><td class='mono'>{esc(vc['source_url'])}</td></tr>"
+        f"<tr><td><strong>{esc(vc['entity'])}</strong></td><td class='mono'>{html_lib.escape(vc['category'])}.{html_lib.escape(vc['key'])}</td>"
+        f"<td>{esc(vc['value'])}</td><td class='mono'>{_link_html(vc['source_url'])}</td></tr>"
         for vc in v_claims
     )
     claims_section = (
-        f"<h2>3. Đặc trưng Thực thể 8 Chiều Đã Xác thực</h2>"
+        f"<h2>V. ĐẶC TRƯNG THỰC THỂ 8 CHIỀU ĐÃ XÁC THỰC</h2>"
         f"<table><thead><tr><th>Thực thể</th><th>Trường 8D</th><th>Giá trị</th><th>Nguồn</th></tr></thead>"
         f"<tbody>{claims_rows}</tbody></table>"
         if claims_rows
         else ""
     )
 
+    stamp_label = "ĐÃ CHE PII (REDACTED)" if redact else "BẢN ĐẦY ĐỦ • ĐÃ KIỂM CHỨNG"
     return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="utf-8"/>
-<title>Hồ sơ OSINT Đã Xác nhận — {ws_name}</title>
+<title>Hồ sơ Tổng hợp — {ws_name}</title>
 <style>
-  body {{ font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; background: #FAF9F6; color: #161613; max-width: 900px; margin: 32px auto; padding: 0 24px; line-height: 1.55; }}
-  h1 {{ font-size: 24px; margin-bottom: 4px; }}
-  h2 {{ font-size: 17px; margin-top: 28px; border-bottom: 1px solid #E2E0D8; padding-bottom: 6px; }}
-  h3 {{ font-size: 14px; margin: 0 0 4px 0; }}
-  .sub {{ color: #6E6D68; font-size: 13px; margin-bottom: 20px; }}
-  table {{ width: 100%; border-collapse: collapse; background: #FFFFFF; border: 1px solid #E2E0D8; font-size: 13px; }}
-  th, td {{ border: 1px solid #E2E0D8; padding: 8px 10px; text-align: left; vertical-align: top; }}
-  th {{ background: #F3F2EE; font-weight: 600; }}
-  .mono {{ font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px; word-break: break-all; }}
-  .doc-card {{ background: #FFFFFF; border: 1px solid #E2E0D8; padding: 14px; margin-bottom: 12px; }}
-  .meta {{ color: #6E6D68; font-size: 12px; margin-bottom: 6px; }}
-  .excerpt {{ background: #F5F4F0; border-left: 3px solid #161613; padding: 8px 10px; margin-top: 6px; font-size: 13px; }}
-  .ctx {{ color: #4A4945; font-size: 12px; margin-top: 4px; }}
-  .muted {{ color: #6E6D68; font-size: 13px; }}
+  body {{ font-family: 'Georgia', 'Times New Roman', serif; background: #F5F4F0; color: #111111; max-width: 960px; margin: 24px auto; padding: 28px 34px; line-height: 1.55; border: 1px solid #D5D3CA; background-color: #FFFFFF; }}
+  .top-banner {{ display: flex; justify-content: space-between; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; color: #8B0000; border-bottom: 3px double #111111; padding-bottom: 6px; margin-bottom: 16px; }}
+  .memo-hdr {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }}
+  .agency {{ font-family: 'Consolas', monospace; font-size: 11px; color: #555555; letter-spacing: 0.6px; }}
+  h1 {{ font-size: 22px; margin: 4px 0 4px 0; text-transform: uppercase; letter-spacing: 0.3px; }}
+  .sub {{ color: #333333; font-style: italic; font-size: 13.5px; }}
+  .stamp {{ border: 2px solid #8B0000; background: #FDF4F4; color: #8B0000; font-family: 'Consolas', monospace; text-align: center; padding: 6px 12px; min-width: 190px; }}
+  .stamp strong {{ display: block; font-size: 13px; letter-spacing: 1px; }}
+  .stamp span {{ display: block; font-size: 10.5px; margin-top: 2px; }}
+  .meta-grid {{ width: 100%; border-collapse: collapse; background: #F6F6F2; border: 1px solid #222222; font-size: 12px; margin-bottom: 18px; }}
+  .meta-grid td {{ border: 1px solid #CCCCCC; padding: 6px 8px; }}
+  h2 {{ font-size: 14px; margin-top: 24px; border-bottom: 1.5px solid #111111; padding-bottom: 4px; letter-spacing: 0.4px; }}
+  h3 {{ font-size: 13.5px; margin: 0 0 4px 0; }}
+  table {{ width: 100%; border-collapse: collapse; background: #FFFFFF; border: 1px solid #222222; font-size: 12.5px; margin-bottom: 12px; }}
+  th, td {{ border: 1px solid #CCCCCC; padding: 7px 9px; text-align: left; vertical-align: top; }}
+  th {{ background: #1C1F24; color: #FFFFFF; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; }}
+  tbody tr:nth-child(even) {{ background: #F8F8F5; }}
+  a {{ color: #0B4F8A; text-decoration: underline; }}
+  .mono {{ font-family: 'Consolas', monospace; font-size: 11px; word-break: break-all; }}
+  .doc-card, .chat-card {{ background: #FFFFFF; border: 1px solid #CCCCCC; padding: 12px; margin-bottom: 10px; font-size: 12.8px; }}
+  .chat-user {{ background: #F6F6F2; border-left: 3px solid #8B0000; }}
+  .chat-assistant {{ border-left: 3px solid #1C1F24; }}
+  .chat-role {{ font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; color: #555555; margin-bottom: 6px; }}
+  .meta {{ color: #555555; font-size: 11.5px; margin-bottom: 5px; }}
+  .excerpt {{ background: #F6F6F2; border-left: 3px solid #111111; padding: 7px 10px; margin-top: 6px; font-size: 12.5px; }}
+  .ctx {{ color: #444444; font-size: 11.5px; margin-top: 4px; }}
   .toolbar {{ display: flex; justify-content: flex-end; margin-bottom: 12px; }}
-  .btn {{ background: #161613; color: #FFFFFF; border: none; padding: 6px 14px; font-size: 13px; cursor: pointer; }}
-  @media print {{ .toolbar {{ display: none; }} body {{ background: #FFFFFF; margin: 0; }} }}
+  .btn {{ background: #1C1F24; color: #FFFFFF; border: none; padding: 7px 16px; font-family: 'Consolas', monospace; font-size: 12px; cursor: pointer; }}
+  .footer-banner {{ margin-top: 28px; border-top: 1px solid #111111; padding-top: 6px; font-family: 'Consolas', monospace; font-size: 10.5px; color: #8B0000; display: flex; justify-content: space-between; }}
+  @media print {{ .toolbar {{ display: none; }} body {{ border: none; margin: 0; padding: 0; max-width: none; }} }}
 </style>
 </head>
 <body>
-  <div class="toolbar"><button class="btn" onclick="window.print()">In / Lưu PDF (Ctrl+P)</button></div>
-  <h1>Hồ sơ Xác minh OSINT — {ws_name}</h1>
-  <div class="sub">Xuất từ Dupin 5-Layer OSINT Workbench · {now_str} · Chỉ gồm thông tin đã xác nhận ({len(dossier_items)} mục)</div>
-  <h2>1. Danh mục Hồ sơ Đã Xác nhận (Verified Dossier)</h2>
+  <div class="toolbar"><button class="btn" onclick="window.print()">IN / LƯU PDF HỒ SƠ MẬT (Ctrl+P)</button></div>
+  <div class="top-banner">
+    <span>TỐI MẬT // LƯU HÀNH NỘI BỘ // PUBLIC OSINT VERIFIED</span>
+    <span style="color:#111111">FILE NO: {file_no}</span>
+  </div>
+  <div class="memo-hdr">
+    <div>
+      <div class="agency">DUPIN MULTI-AGENT OSINT INTELLIGENCE WORKBENCH</div>
+      <h1>Hồ sơ Tổng hợp Điều tra</h1>
+      <div class="sub">Chuyên đề: {ws_name}</div>
+    </div>
+    <div class="stamp">
+      <strong>TÀI LIỆU MẬT</strong>
+      <span>{stamp_label}</span>
+      <span>{now_str}</span>
+    </div>
+  </div>
+  <table class="meta-grid">
+    <tr><td><strong>MÃ HỒ SƠ</strong></td><td class="mono">{file_no}</td><td><strong>MỤC HỒ SƠ</strong></td><td class="mono">{len(dossier_items)} mục đã xác nhận</td></tr>
+    <tr><td><strong>ĐỒ THỊ 8 CHIỀU</strong></td><td class="mono">{len(snapshot.nodes)} thực thể · {len(snapshot.edges)} liên kết</td><td><strong>PHẠM VI</strong></td><td class="mono">Public OSINT Only</td></tr>
+  </table>
+  <h2>I. HỒ SƠ ĐỐI TƯỢNG ĐÃ XÁC THỰC (VERIFIED DOSSIER)</h2>
   <table>
-    <thead><tr><th style="width:22%">Trường thông tin</th><th style="width:48%">Nội dung Đã Xác nhận</th><th>Nguồn kiểm chứng</th></tr></thead>
+    <thead><tr><th style="width:18%">Đối tượng</th><th style="width:20%">Trường thông tin</th><th style="width:36%">Nội dung Đã Xác thực</th><th>Nguồn kiểm chứng</th></tr></thead>
     <tbody>{dossier_rows}</tbody>
   </table>
-  <h2>2. Trích xuất Đọc sâu từ Tài liệu PDF / Excel / Scribd / Studocu Đã Xác nhận</h2>
-  {deep_html}
+  {edges_section}
+  {chat_section}
+  {deep_section}
   {claims_section}
+  <div class="footer-banner">
+    <span>CONFIDENTIAL // DUPIN INTELLIGENCE SYSTEM — KHÔNG PHÁT TÁN TRÁI PHÉP</span>
+    <span style="color:#111111">{file_no}</span>
+  </div>
 </body>
 </html>"""

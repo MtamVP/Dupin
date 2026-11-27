@@ -240,11 +240,14 @@ export function RightPanel({
       try {
         const resp = await fetch(url)
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+        const cdisp = resp.headers.get('Content-Disposition') || ''
+        const mFile = cdisp.match(/filename="([^"]+)"/)
+        const filename = mFile?.[1] || `Ho_So_Tin_Mat_${workspaceId.slice(0, 8)}.pdf`
         const blob = await resp.blob()
         const dlUrl = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = dlUrl
-        a.download = `dupin-classified-dossier-${workspaceId.slice(0, 8)}.pdf`
+        a.download = filename
         document.body.appendChild(a)
         a.click()
         a.remove()
@@ -338,19 +341,19 @@ export function RightPanel({
                 }}
               >
                 <option value="ai-pdf" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'PDF Hồ sơ Mật · AI Tóm tắt (.pdf)' : 'Classified PDF · AI Brief (.pdf)'}
-                </option>
-                <option value="docx" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'Word (.docx · Đọc sâu tài liệu)' : 'Word (.docx · Deep Read)'}
+                  {lang === 'vi' ? 'PDF Hồ sơ Mật · AI Tổng hợp (.pdf)' : 'Classified PDF · AI Brief (.pdf)'}
                 </option>
                 <option value="pdf" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'PDF (.pdf · Đọc sâu tài liệu)' : 'PDF (.pdf · Deep Read)'}
+                  {lang === 'vi' ? 'PDF Hồ sơ Mật · Cục bộ (.pdf)' : 'Classified PDF · Local (.pdf)'}
+                </option>
+                <option value="docx" style={{ background: 'var(--color-surface-card)' }}>
+                  {lang === 'vi' ? 'Word · Hồ sơ Tổng hợp (.docx)' : 'Word · Case Dossier (.docx)'}
                 </option>
                 <option value="html" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'Báo cáo In / PDF (.html)' : 'Print / PDF Report (.html)'}
+                  {lang === 'vi' ? 'Báo cáo In Hồ sơ Mật (.html)' : 'Print Classified Report (.html)'}
                 </option>
                 <option value="xlsx" style={{ background: 'var(--color-surface-card)' }}>
-                  {lang === 'vi' ? 'Excel (.xlsx · 3 Sheet)' : 'Excel (.xlsx · 3 Sheets)'}
+                  {lang === 'vi' ? 'Excel · 4 Sheet Tổng hợp (.xlsx)' : 'Excel · 4-Sheet Dossier (.xlsx)'}
                 </option>
                 <option value="obsidian" style={{ background: 'var(--color-surface-card)' }}>
                   {lang === 'vi' ? 'Obsidian (.md · Đọc sâu)' : 'Obsidian (.md · Deep Read)'}

@@ -137,10 +137,16 @@ def _build_source_registry(
     chat_messages: list[dict[str, Any]],
     deep_docs: list[dict[str, Any]],
     clean_fn: Any,
+    verified_only: bool = False,
 ) -> tuple[list[dict[str, str]], dict[str, str]]:
     """Collect deduplicated verified source URLs and assign stable `[SRC-01]`..`[SRC-NN]` codes."""
     registry: list[dict[str, str]] = []
     url_to_code: dict[str, str] = {}
+    verified_urls = {
+        str(it.get("source_url") or "").strip().rstrip("/").lower()
+        for it in dossier_items
+        if it.get("source_url")
+    }
 
     def _add(url: str, title: str = "") -> Optional[str]:
         u = str(url or "").strip()
@@ -176,8 +182,14 @@ def _build_source_registry(
 
     for n in snapshot.nodes:
         for c in n.claims:
+            c_key = str(c.source_url or "").strip().rstrip("/").lower()
+            if verified_only and c_key not in verified_urls:
+                continue
             _add(c.source_url, f"{n.label} — {c.key}")
     for e in snapshot.edges:
+        e_key = str(e.source_url or "").strip().rstrip("/").lower()
+        if verified_only and e_key and e_key not in verified_urls:
+            continue
         _add(e.source_url, f"{e.relation}")
 
     return registry, url_to_code
@@ -266,6 +278,104 @@ def _build_fallback_brief(
     }
 
 
+def compile_unified_case_bundle(
+    snapshot: GraphSnapshot,
+    dossier_items: list[dict[str, Any]],
+    chat_messages: list[dict[str, Any]],
+    deep_docs: list[dict[str, Any]],
+    redact: bool = False,
+) -> dict[str, Any]:
+    """Consolidate ALL investigation artifacts (entire chat history + MCP reports + Dossier + 8D Graph + Deep Docs)
+    into a single unified JSON bundle ready for AI synthesis (via API key pool) or external MCP Agents.
+    """
+    clean = redact_pii if redact else (lambda x: str(x or ""))
+    registry, url_to_code = _build_source_registry(snapshot, dossier_items, chat_messages, deep_docs, clean)
+    tz_vn = timezone(timedelta(hours=7))
+    now_vn = datetime.now(tz_vn)
+    file_no = f"DPN-{now_vn.strftime('%Y%m%d')}-{snapshot.workspace.id[:8].upper()}"
+
+    conversation_turns: list[dict[str, Any]] = []
+    for idx, m in enumerate(chat_messages, 1):
+        content = clean(str(m.get("content") or "")).strip()
+        if not content:
+            continue
+        payload = m.get("payload") or {}
+        turn_sources = []
+        if isinstance(payload, dict):
+            for s in payload.get("sources") or []:
+                if isinstance(s, dict) and s.get("url"):
+                    code = url_to_code.get(str(s["url"]).strip().rstrip("/").lower(), "")
+                    turn_sources.append({"code": code, "title": clean(s.get("title", "")), "url": clean(s["url"])})
+        conversation_turns.append(
+            {
+                "turn": idx,
+                "role": m.get("role", "assistant"),
+                "content": content,
+                "sources": turn_sources,
+            }
+        )
+
+    node_map = {n.id: n.label for n in snapshot.nodes}
+    return {
+        "file_no": file_no,
+        "workspace_id": snapshot.workspace.id,
+        "case_title": f"Hồ sơ Tổng hợp — {clean(snapshot.workspace.name)}",
+        "workspace_name": clean(snapshot.workspace.name),
+        "compiled_at": now_vn.strftime("%d/%m/%Y %H:%M UTC+7"),
+        "redacted": redact,
+        "stats": {
+            "chat_turns": len(conversation_turns),
+            "dossier_items": len(dossier_items),
+            "entities": len(snapshot.nodes),
+            "relationships": len(snapshot.edges),
+            "deep_documents": len(deep_docs),
+            "verified_sources": len(registry),
+        },
+        "dossier_items": [
+            {
+                "subject_name": clean(it.get("subject_name") or "") or "Mục tiêu chính",
+                "subject_relation": clean(it.get("subject_relation") or ""),
+                "field_key": clean(it.get("field_key", "")),
+                "field_value": clean(it.get("field_value", "")),
+                "source_code": url_to_code.get(str(it.get("source_url") or "").strip().rstrip("/").lower(), ""),
+                "source_url": clean(it.get("source_url", "")),
+            }
+            for it in dossier_items
+        ],
+        "graph_entities": [
+            {
+                "label": clean(n.label),
+                "type": n.type,
+                "confidence": round(float(n.confidence), 2),
+                "claims": [
+                    {
+                        "category": c.category.value,
+                        "key": c.key,
+                        "value": clean(str(c.value)),
+                        "source_code": url_to_code.get(str(c.source_url or "").strip().rstrip("/").lower(), ""),
+                    }
+                    for c in n.claims
+                    if c.key not in ("stylometry_vector", "temporal_activity_signature")
+                ],
+            }
+            for n in snapshot.nodes
+        ],
+        "graph_relationships": [
+            {
+                "source": clean(node_map.get(e.source_id, e.source_id)),
+                "relation": e.relation,
+                "target": clean(node_map.get(e.target_id, e.target_id)),
+                "evidence_quote": clean(e.evidence_quote),
+                "source_code": url_to_code.get(str(e.source_url or "").strip().rstrip("/").lower(), ""),
+            }
+            for e in snapshot.edges
+        ],
+        "conversation_digest": conversation_turns,
+        "deep_read_documents": deep_docs,
+        "source_registry": registry,
+    }
+
+
 async def synthesize_ai_intelligence_brief(
     snapshot: GraphSnapshot,
     dossier_items: list[dict[str, Any]],
@@ -274,7 +384,7 @@ async def synthesize_ai_intelligence_brief(
     db_path: Path,
     redact: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, str]], dict[str, str]]:
-    """Use the user's configured Gemini API Key Pool to synthesize a Classified Intelligence Brief with [SRC-XX] citations."""
+    """Use the user's configured Gemini API Key Pool to synthesize ALL investigation data into a Classified Intelligence Brief."""
     clean = redact_pii if redact else (lambda x: str(x or ""))
     registry, url_to_code = _build_source_registry(snapshot, dossier_items, chat_messages, deep_docs, clean)
 
@@ -283,31 +393,36 @@ async def synthesize_ai_intelligence_brief(
         return fallback, registry, url_to_code
 
     key_store = IntegrationStore(db_path)
-    # Build grounded input packet (strictly bounded, zero fabricated URLs)
+    # Build grounded input packet consolidating ALL turns (user prompts + MCP/Deep-ReAct reports) + Dossier + 8D Graph
     dossier_lines = []
-    for it in dossier_items[:30]:
+    for it in dossier_items[:40]:
         src_code = url_to_code.get(str(it.get("source_url") or "").strip().rstrip("/").lower(), "")
         subj = f"[{clean(it.get('subject_name', ''))}] " if it.get("subject_name") else "[Mục tiêu chính] "
         dossier_lines.append(f"- {subj}{clean(it.get('field_key', ''))}: {clean(it.get('field_value', ''))} ({src_code})")
 
     node_map = {n.id: n.label for n in snapshot.nodes}
     edge_lines = []
-    for e in snapshot.edges[:25]:
+    for e in snapshot.edges[:30]:
         s_lbl = clean(node_map.get(e.source_id, e.source_id))
         t_lbl = clean(node_map.get(e.target_id, e.target_id))
         src_code = url_to_code.get(str(e.source_url or "").strip().rstrip("/").lower(), "")
-        edge_lines.append(f"- {s_lbl} --[{e.relation}]--> {t_lbl} ({src_code}): {clean(e.evidence_quote[:140])}")
+        edge_lines.append(f"- {s_lbl} --[{e.relation}]--> {t_lbl} ({src_code}): {clean(e.evidence_quote[:160])}")
 
-    # Include latest substantive assistant chat reports so full context & chronology are captured
+    # Consolidate ALL conversation turns chronologically (bounded cleanly to ~14,000 chars total)
     report_chunks: list[str] = []
-    for m in reversed(chat_messages):
-        if m.get("role") == "assistant" and len(str(m.get("content") or "")) >= 120:
-            report_chunks.append(clean(str(m["content"])[:4500]))
-            if len(report_chunks) >= 2:
-                break
-    report_chunks.reverse()
+    total_chars = 0
+    for idx, m in enumerate(chat_messages, 1):
+        role_lbl = "YÊU CẦU NGƯỜI DÙNG" if m.get("role") == "user" else "BÁO CÁO ĐIỀU TRA"
+        txt = clean(str(m.get("content") or "")).strip()
+        if not txt:
+            continue
+        snippet = txt[:3200]
+        if total_chars + len(snippet) > 14000:
+            break
+        report_chunks.append(f"[Lượt {idx} · {role_lbl}]\n{snippet}")
+        total_chars += len(snippet)
 
-    source_catalog = "\n".join(f"[{r['code']}] {r['title']} -> {r['url']}" for r in registry[:30])
+    source_catalog = "\n".join(f"[{r['code']}] {r['title']} -> {r['url']}" for r in registry[:40])
 
     prompt = f"""Bạn là Chuyên viên Phân tích Tình báo Nguồn mở (Senior OSINT Intelligence Analyst).
 Nhiệm vụ: Biên tập toàn bộ dữ liệu đã xác thực dưới đây thành **HỒ SƠ TIN MẬT** bằng tiếng Việt chuẩn mực, lạnh lùng, khách quan, súc tích kiểu hồ sơ tình báo / điều tra tài chính chuyên nghiệp.
@@ -368,7 +483,7 @@ NGUYÊN TẮC BẮT BUỘC:
 {source_catalog or "(Trống)"}
 """
 
-    candidate_models = ("gemini-3-flash-preview", "gemini-3.1-flash-lite-preview", "gemini-2.5-pro")
+    candidate_models = ("gemini-3-flash-preview", "gemini-3.1-flash-lite-preview")
     tried_keys: set[str] = set()
 
     for _ in range(3):
@@ -506,6 +621,7 @@ def render_classified_dossier_pdf(
     registry: list[dict[str, str]],
     url_to_code: dict[str, str],
     redact: bool = False,
+    verified_only: bool = False,
 ) -> bytes:
     """Render the synthesized Intelligence Brief + Verified Dossier + 8D Graph into a Classified PDF."""
     clean = redact_pii if redact else (lambda x: str(x or ""))
@@ -796,6 +912,48 @@ def render_classified_dossier_pdf(
             )
         )
         story.append(e_tbl)
+        story.append(Spacer(1, 2 * mm))
+
+    from app.core.exporters import _extract_verified_claims
+
+    v_claims = _extract_verified_claims(snapshot, dossier_items, verified_only=verified_only)
+    if v_claims:
+        c_rows = [
+            [
+                Paragraph("THỰC THỂ 8D", st_cell_hdr),
+                Paragraph("ĐẶC TRƯNG", st_cell_hdr),
+                Paragraph("GIÁ TRỊ ĐÃ XÁC THỰC", st_cell_hdr),
+                Paragraph("NGUỒN", st_cell_hdr),
+            ]
+        ]
+        for vc in v_claims[:25]:
+            src_code = url_to_code.get(str(vc.get("source_url") or "").strip().rstrip("/").lower(), "")
+            ref_html = _render_source_ref_links([src_code], code_to_url) if src_code else "—"
+            c_rows.append(
+                [
+                    Paragraph(_esc(clean(vc["entity"])), st_cell_bold),
+                    Paragraph(_esc(f"{vc['category']}:{vc['key']}"), st_mono_cell),
+                    Paragraph(_esc(clean(vc["value"])), st_cell),
+                    Paragraph(ref_html, st_cell),
+                ]
+            )
+        c_tbl = Table(c_rows, colWidths=[34 * mm, 36 * mm, usable_w - 90 * mm, 20 * mm], repeatRows=1)
+        c_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), BG_HEADER_ROW),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, BG_PAPER_TINT]),
+                    ("BOX", (0, 0), (-1, -1), 0.7, BORDER_DARK),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.3, BORDER_LIGHT),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ]
+            )
+        )
+        story.append(c_tbl)
         story.append(Spacer(1, 2 * mm))
 
     # --- SECTION V: DISAMBIGUATION & ANALYST ASSESSMENT ---

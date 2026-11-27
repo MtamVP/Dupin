@@ -264,6 +264,19 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "required": ["workspace_id", "items"],
         },
     },
+    {
+        "name": "dupin_compile_case_dossier",
+        "description": "Compile ALL investigation data of a workspace (entire chat history + MCP reports + Dossier + 8D Knowledge Graph + source registry) into a single Unified Case Bundle for AI/MCP synthesis, plus ready-to-download export links named after the investigation.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace_id": {"type": "string"},
+                "run_ai_summary": {"type": "boolean", "default": False},
+                "redact": {"type": "boolean", "default": False},
+            },
+            "required": ["workspace_id"],
+        },
+    },
 ]
 
 
@@ -708,6 +721,60 @@ async def _dispatch_mcp_request(request: dict[str, Any], store: GraphStore) -> d
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]},
+            }
+
+        if tool_name == "dupin_compile_case_dossier":
+            from app.core.classified_pdf_exporter import (
+                compile_unified_case_bundle,
+                synthesize_ai_intelligence_brief,
+            )
+            from app.core.exporters import build_export_filename
+
+            ws_id = str(args.get("workspace_id") or "").strip()
+            run_ai = bool(args.get("run_ai_summary", False))
+            redact = bool(args.get("redact", False))
+            snapshot = store.get_graph(ws_id)
+            if not snapshot:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32602, "message": f"Workspace not found: {ws_id}"},
+                }
+            dossier = store.list_dossier_items(ws_id)
+            chat_messages = store.list_chat_messages(ws_id)
+            bundle = compile_unified_case_bundle(snapshot, dossier, chat_messages, [], redact=redact)
+            if run_ai:
+                brief, _, _ = await synthesize_ai_intelligence_brief(
+                    snapshot, dossier, chat_messages, [], db_path=store.db_path, redact=redact
+                )
+                bundle["ai_intelligence_brief"] = brief
+            red_q = "&redact=true" if redact else ""
+            bundle["export_files"] = {
+                "ai_pdf": {
+                    "filename": build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Tin_Mat", redact=redact),
+                    "url": f"/api/workspaces/{ws_id}/export/ai-pdf?verified_only=true{red_q}",
+                },
+                "docx": {
+                    "filename": build_export_filename(snapshot.workspace.name, "docx", prefix="Ho_So_Tong_Hop", redact=redact),
+                    "url": f"/api/workspaces/{ws_id}/export/docx?verified_only=true{red_q}",
+                },
+                "html": {
+                    "filename": build_export_filename(snapshot.workspace.name, "html", prefix="Ho_So_Tong_Hop", redact=redact),
+                    "url": f"/api/workspaces/{ws_id}/export/html?verified_only=true{red_q}",
+                },
+                "xlsx": {
+                    "filename": build_export_filename(snapshot.workspace.name, "xlsx", prefix="Ho_So_Tong_Hop", redact=redact),
+                    "url": f"/api/workspaces/{ws_id}/export/xlsx?verified_only=true{red_q}",
+                },
+                "obsidian": {
+                    "filename": build_export_filename(snapshot.workspace.name, "md", prefix="Ho_So_Tong_Hop", redact=redact),
+                    "url": f"/api/workspaces/{ws_id}/export/obsidian?verified_only=true{red_q}",
+                },
+            }
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": json.dumps(bundle, ensure_ascii=False)}]},
             }
 
         return {

@@ -27,6 +27,7 @@ from app.connectors.github_api import GitHubPublicConnector
 from app.connectors.web_fetcher import PublicWebFetcher, ingest_manual_snippet
 from app.connectors.web_search import DorkRequest, generate_smart_dorks, test_searxng_connection
 from app.core.exporters import (
+    build_export_filename,
     collect_verified_dossier_deep_excerpts,
     export_obsidian_markdown,
     export_stix_bundle,
@@ -1135,19 +1136,25 @@ async def export_workspace_obsidian(
     redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
     verified_only: bool = Query(False, description="Export only user-verified dossier items and verified claims"),
     deep_read: bool = Query(False, description="Deep-read confirmed PDF/XLSX/Scribd/Studocu links in dossier"),
-) -> str:
+) -> Response:
     """Export verified dossier and 8D knowledge graph as an Obsidian Markdown note."""
     snapshot = store.get_graph(workspace_id)
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
     dossier = store.list_dossier_items(workspace_id)
     deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path) if deep_read else []
-    return export_obsidian_markdown(
+    md_text = export_obsidian_markdown(
         snapshot,
         dossier,
         redact=redact,
         verified_only=verified_only,
         deep_docs=deep_docs,
+    )
+    fname = build_export_filename(snapshot.workspace.name, "md", prefix="Ho_So_Tong_Hop", redact=redact)
+    return Response(
+        content=md_text.encode("utf-8"),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 
@@ -1162,7 +1169,11 @@ def export_workspace_stix(
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
     dossier = store.list_dossier_items(workspace_id)
-    return JSONResponse(content=export_stix_bundle(snapshot, dossier, redact=redact, verified_only=verified_only))
+    fname = build_export_filename(snapshot.workspace.name, "stix.json", prefix="Ho_So_STIX", redact=redact)
+    return JSONResponse(
+        content=export_stix_bundle(snapshot, dossier, redact=redact, verified_only=verified_only),
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
 
 
 @app.get("/api/workspaces/{workspace_id}/export/docx")
@@ -1184,10 +1195,11 @@ async def export_workspace_docx(
         redact=redact,
         verified_only=verified_only,
     )
+    fname = build_export_filename(snapshot.workspace.name, "docx", prefix="Ho_So_Tong_Hop", redact=redact)
     return Response(
         content=docx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f'attachment; filename="dupin-verified-dossier-{workspace_id[:8]}.docx"'},
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 
@@ -1197,23 +1209,43 @@ async def export_workspace_pdf(
     redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
     verified_only: bool = Query(True, description="Export only user-verified dossier items and verified claims"),
 ) -> Response:
-    """Deep-read confirmed PDF/XLSX/Scribd/Studocu documents and export a formatted PDF (.pdf) dossier report."""
+    """Render a local deterministic Classified Intelligence Dossier PDF (100% Vietnamese Unicode, zero Cloud AI calls)."""
+    from app.core.classified_pdf_exporter import (
+        _build_fallback_brief,
+        _build_source_registry,
+        render_classified_dossier_pdf,
+    )
+
     snapshot = store.get_graph(workspace_id)
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    clean = redact_pii if redact else (lambda x: str(x or ""))
     dossier = store.list_dossier_items(workspace_id)
+    chat_messages = store.list_chat_messages(workspace_id)
     deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
-    pdf_bytes = export_verified_pdf(
+    registry, url_to_code = _build_source_registry(
         snapshot,
         dossier,
+        chat_messages,
         deep_docs,
+        clean,
+        verified_only=verified_only,
+    )
+    brief = _build_fallback_brief(snapshot, dossier, chat_messages, registry, url_to_code, clean)
+    pdf_bytes = render_classified_dossier_pdf(
+        snapshot,
+        dossier,
+        brief,
+        registry,
+        url_to_code,
         redact=redact,
         verified_only=verified_only,
     )
+    fname = build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Tin_Mat_Cuc_Bo", redact=redact)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="dupin-verified-dossier-{workspace_id[:8]}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 
@@ -1250,10 +1282,11 @@ async def export_workspace_classified_ai_pdf(
         url_to_code,
         redact=redact,
     )
+    fname = build_export_filename(snapshot.workspace.name, "pdf", prefix="Ho_So_Tin_Mat", redact=redact)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="dupin-classified-dossier-{workspace_id[:8]}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 
@@ -1276,10 +1309,11 @@ async def export_workspace_xlsx(
         redact=redact,
         verified_only=verified_only,
     )
+    fname = build_export_filename(snapshot.workspace.name, "xlsx", prefix="Ho_So_Tong_Hop", redact=redact)
     return Response(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="dupin-verified-dossier-{workspace_id[:8]}.xlsx"'},
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 
@@ -1288,19 +1322,26 @@ async def export_workspace_html(
     workspace_id: str,
     redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
     verified_only: bool = Query(True, description="Export only user-verified dossier items and verified claims"),
-) -> str:
-    """Deep-read confirmed PDF/XLSX/Scribd/Studocu documents and render a print-ready Editorial HTML report."""
+) -> HTMLResponse:
+    """Deep-read confirmed PDF/XLSX/Scribd/Studocu documents and render a print-ready Classified Editorial HTML report."""
     snapshot = store.get_graph(workspace_id)
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
     dossier = store.list_dossier_items(workspace_id)
+    chat_messages = store.list_chat_messages(workspace_id)
     deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
-    return export_verified_html(
+    html_str = export_verified_html(
         snapshot,
         dossier,
         deep_docs,
         redact=redact,
         verified_only=verified_only,
+        chat_messages=chat_messages,
+    )
+    fname = build_export_filename(snapshot.workspace.name, "html", prefix="Ho_So_Tin_Mat", redact=redact)
+    return HTMLResponse(
+        content=html_str,
+        headers={"Content-Disposition": f'inline; filename="{fname}"'},
     )
 
 
@@ -1310,30 +1351,22 @@ async def export_workspace_verified_json(
     redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
     verified_only: bool = Query(True, description="Export only user-verified dossier items and verified claims"),
 ) -> JSONResponse:
-    """Export clean Verified Dossier JSON including deep-read PDF/XLSX/Scribd/Studocu excerpts."""
+    """Export Unified Case Dossier JSON including full chat transcript, verified dossier, 8D graph, and deep-read excerpts."""
+    from app.core.classified_pdf_exporter import compile_unified_case_bundle
+
     snapshot = store.get_graph(workspace_id)
     if not snapshot:
         raise HTTPException(status_code=404, detail="Workspace not found")
-    clean = redact_pii if redact else (lambda x: str(x or ""))
     dossier = store.list_dossier_items(workspace_id)
+    chat_messages = store.list_chat_messages(workspace_id)
     deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
+    bundle = compile_unified_case_bundle(snapshot, dossier, chat_messages, deep_docs, redact=redact)
+    bundle["verified_only"] = verified_only
+    bundle["verified_dossier_items"] = bundle["dossier_items"]
+    fname = build_export_filename(snapshot.workspace.name, "json", prefix="Ho_So_Tong_Hop", redact=redact)
     return JSONResponse(
-        content={
-            "workspace_id": workspace_id,
-            "workspace_name": clean(snapshot.workspace.name),
-            "verified_only": verified_only,
-            "redacted": redact,
-            "verified_dossier_items": [
-                {
-                    "field_key": clean(it.get("field_key", "")),
-                    "field_value": clean(it.get("field_value", "")),
-                    "source_url": clean(it.get("source_url", "")),
-                    "note": clean(it.get("note", "")),
-                }
-                for it in dossier
-            ],
-            "deep_read_documents": deep_docs,
-        }
+        content=bundle,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 
