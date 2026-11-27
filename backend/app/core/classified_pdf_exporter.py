@@ -71,14 +71,14 @@ def _register_unicode_fonts() -> tuple[str, str, str, str, str]:
         return _SERIF, _SERIF_BOLD, _SERIF_ITALIC, _MONO, _MONO_BOLD
 
     candidates = [
-        # Linux / Docker (fonts-dejavu-core)
+        # Linux / Docker (fonts-dejavu-core): DejaVuSerif + DejaVuSans have 100% Vietnamese glyph coverage
         (
             "DupinSerif",
             "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         ),
         # Windows native Times New Roman + Courier New (100% Vietnamese Unicode coverage)
         (
@@ -368,7 +368,7 @@ NGUYÊN TẮC BẮT BUỘC:
 {source_catalog or "(Trống)"}
 """
 
-    candidate_models = ("gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.0-flash")
+    candidate_models = ("gemini-3-flash-preview", "gemini-3.1-flash-lite-preview", "gemini-2.5-pro")
     tried_keys: set[str] = set()
 
     for _ in range(3):
