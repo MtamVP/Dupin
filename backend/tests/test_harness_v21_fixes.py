@@ -148,3 +148,76 @@ def test_mcp_two_way_ui_sync_chat_and_dossier(tmp_path) -> None:
     assert len(dossier) == 2
     assert any(d["subject_name"] == "Trần Văn B" for d in dossier)
 
+
+def test_classified_intelligence_pdf_renders_valid_unicode_pdf(tmp_path) -> None:
+    import asyncio
+    from pypdf import PdfReader
+    import io
+    from app.core.classified_pdf_exporter import (
+        render_classified_dossier_pdf,
+        synthesize_ai_intelligence_brief,
+    )
+    from app.core.graph_store import GraphStore
+    from app.core.schemas import EdgeCreate, FeatureCategory, FeatureClaim, NodeCreate, WorkspaceCreate
+
+    store = GraphStore(tmp_path / "classified_pdf.db")
+    ws = store.create_workspace(WorkspaceCreate(name="Hồ sơ Kiểm chứng — Nguyễn Huy Cường & SBS"))
+    n1 = store.upsert_node(
+        ws.id,
+        NodeCreate(
+            type="Person",
+            label="Nguyễn Huy Cường",
+            claims=[
+                FeatureClaim(
+                    category=FeatureCategory.SPATIOTEMPORAL,
+                    key="birth_date",
+                    value="29/09/1976",
+                    confidence=0.95,
+                    source_url="https://cafef.vn/du-lieu/ceo/ceo_00769/nguyen-huy-cuong.chn",
+                    evidence_quote="Ngày sinh 29/09/1976",
+                )
+            ],
+        ),
+    )
+    n2 = store.upsert_node(ws.id, NodeCreate(type="Org", label="CTCP Chứng khoán Sacombank-SBS"))
+    store.add_edge(
+        ws.id,
+        EdgeCreate(
+            source_id=n1.id,
+            target_id=n2.id,
+            relation="PHÓ_TGĐ_2009_2011",
+            confidence=0.95,
+            source_url="https://vietstock.vn/2011/08/sbs-mien-nhiem-chuc-pho-tong-giam-doc-voi-ong-nguyen-huy-cuong-214-198946.htm",
+            evidence_quote="Thôi giữ chức Phó TGĐ SBS ngày 22/08/2011",
+        ),
+    )
+    store.add_dossier_item(
+        ws.id,
+        field_key="Ngày sinh",
+        field_value="29/09/1976",
+        source_url="https://cafef.vn/du-lieu/ceo/ceo_00769/nguyen-huy-cuong.chn",
+    )
+    store.add_dossier_item(
+        ws.id,
+        field_key="Loại trừ trùng tên",
+        field_value="Không phải Nguyễn Huy Cường (1983, Pharmedic)",
+        source_url="https://cafef.vn/du-lieu/ceo/ceo_65167/nguyen-huy-cuong.chn",
+    )
+    snapshot = store.get_graph(ws.id)
+    assert snapshot is not None
+    dossier = store.list_dossier_items(ws.id)
+
+    brief, registry, url_to_code = asyncio.run(
+        synthesize_ai_intelligence_brief(snapshot, dossier, [], [], db_path=tmp_path / "classified_pdf.db")
+    )
+    pdf_bytes = render_classified_dossier_pdf(snapshot, dossier, brief, registry, url_to_code, redact=False)
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert len(pdf_bytes) > 2000
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    assert len(reader.pages) >= 1
+    full_text = "\n".join(p.extract_text() or "" for p in reader.pages)
+    assert "HỒ SƠ PHÂN TÍCH TÌNH BÁO" in full_text or "DUPIN" in full_text
+    assert "SRC-01" in full_text
+
+

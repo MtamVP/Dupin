@@ -1217,6 +1217,46 @@ async def export_workspace_pdf(
     )
 
 
+@app.get("/api/workspaces/{workspace_id}/export/ai-pdf")
+async def export_workspace_classified_ai_pdf(
+    workspace_id: str,
+    redact: bool = Query(False, description="Mask emails, phone numbers, DOBs, and IDs"),
+) -> Response:
+    """Synthesize an AI Intelligence Brief (using configured API key pool) and render a Classified Intelligence Dossier PDF."""
+    from app.core.classified_pdf_exporter import (
+        render_classified_dossier_pdf,
+        synthesize_ai_intelligence_brief,
+    )
+
+    snapshot = store.get_graph(workspace_id)
+    if not snapshot:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    dossier = store.list_dossier_items(workspace_id)
+    chat_messages = store.list_chat_messages(workspace_id)
+    deep_docs = await collect_verified_dossier_deep_excerpts(snapshot, dossier, db_path=store.db_path)
+    brief, registry, url_to_code = await synthesize_ai_intelligence_brief(
+        snapshot,
+        dossier,
+        chat_messages,
+        deep_docs,
+        db_path=store.db_path,
+        redact=redact,
+    )
+    pdf_bytes = render_classified_dossier_pdf(
+        snapshot,
+        dossier,
+        brief,
+        registry,
+        url_to_code,
+        redact=redact,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="dupin-classified-dossier-{workspace_id[:8]}.pdf"'},
+    )
+
+
 @app.get("/api/workspaces/{workspace_id}/export/xlsx")
 async def export_workspace_xlsx(
     workspace_id: str,

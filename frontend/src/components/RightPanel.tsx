@@ -65,7 +65,8 @@ export function RightPanel({
   const [sourceUrl, setSourceUrl] = useState('')
   const [manualNotice, setManualNotice] = useState('')
   const [redactExport, setRedactExport] = useState(false)
-  const [exportFormat, setExportFormat] = useState<'docx' | 'pdf' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix'>('docx')
+  const [exportFormat, setExportFormat] = useState<'ai-pdf' | 'docx' | 'pdf' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix'>('ai-pdf')
+  const [exportLoading, setExportLoading] = useState(false)
   const [inspectLoading, setInspectLoading] = useState(false)
   const [inspectError, setInspectError] = useState('')
   const [localSnapshot, setLocalSnapshot] = useState<{
@@ -226,14 +227,36 @@ export function RightPanel({
     }
   }
 
-  function triggerExport(kind: 'docx' | 'pdf' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix' = exportFormat) {
+  async function triggerExport(kind: 'ai-pdf' | 'docx' | 'pdf' | 'html' | 'xlsx' | 'obsidian' | 'csv' | 'json' | 'stix' = exportFormat) {
     if (!workspaceId) return
     const params = new URLSearchParams({
       verified_only: 'true',
       deep_read: 'true',
     })
     if (redactExport) params.set('redact', 'true')
-    window.open(`/api/workspaces/${workspaceId}/export/${kind}?${params.toString()}`, '_blank')
+    const url = `/api/workspaces/${workspaceId}/export/${kind}?${params.toString()}`
+    if (kind === 'ai-pdf') {
+      setExportLoading(true)
+      try {
+        const resp = await fetch(url)
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+        const blob = await resp.blob()
+        const dlUrl = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = dlUrl
+        a.download = `dupin-classified-dossier-${workspaceId.slice(0, 8)}.pdf`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(dlUrl)
+      } catch {
+        window.open(url, '_blank')
+      } finally {
+        setExportLoading(false)
+      }
+      return
+    }
+    window.open(url, '_blank')
   }
 
   return (
@@ -314,6 +337,9 @@ export function RightPanel({
                   color: 'var(--color-ink)',
                 }}
               >
+                <option value="ai-pdf" style={{ background: 'var(--color-surface-card)' }}>
+                  {lang === 'vi' ? 'PDF Hồ sơ Mật · AI Tóm tắt (.pdf)' : 'Classified PDF · AI Brief (.pdf)'}
+                </option>
                 <option value="docx" style={{ background: 'var(--color-surface-card)' }}>
                   {lang === 'vi' ? 'Word (.docx · Đọc sâu tài liệu)' : 'Word (.docx · Deep Read)'}
                 </option>
@@ -341,11 +367,12 @@ export function RightPanel({
               </select>
               <button
                 onClick={() => triggerExport(exportFormat)}
-                className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 px-2.5 text-[12px]"
+                disabled={exportLoading}
+                className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 px-2.5 text-[12px] disabled:opacity-60"
                 title={lang === 'vi' ? 'Xuất chỉ các thông tin đã xác nhận' : 'Export verified dossier only'}
               >
                 <Download className="h-3 w-3" />
-                <span>{lang === 'vi' ? 'Xuất' : 'Export'}</span>
+                <span>{exportLoading ? (lang === 'vi' ? 'AI...' : 'AI...') : (lang === 'vi' ? 'Xuất' : 'Export')}</span>
               </button>
             </div>
             <label
