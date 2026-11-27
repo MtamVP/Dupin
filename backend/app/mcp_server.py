@@ -219,6 +219,51 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "required": ["url"],
         },
     },
+    {
+        "name": "dupin_sync_chat_turn",
+        "description": "Sync the user's original question and/or the AI agent's full investigation report (with clickable source cards) directly into the Dupin Workbench chat UI so MCP clients and http://localhost:8000 stay 100% in sync.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace_id": {"type": "string"},
+                "user_prompt": {"type": "string", "description": "Original user question to display in Dupin chat UI."},
+                "assistant_report": {"type": "string", "description": "Full verbatim investigation report to display in Dupin chat UI."},
+                "sources": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "Optional list of source cards ({title, url, snippet, match_score, matched_clues}).",
+                },
+            },
+            "required": ["workspace_id"],
+        },
+    },
+    {
+        "name": "dupin_save_dossier",
+        "description": "Save verified facts into the Dupin Workbench Right-Panel Dossier (supports both Primary Target and entity-scoped Related Persons via subject_name & subject_relation).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace_id": {"type": "string"},
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "field_key": {"type": "string"},
+                            "field_value": {"type": "string"},
+                            "category": {"type": "string"},
+                            "source_url": {"type": "string"},
+                            "note": {"type": "string"},
+                            "subject_name": {"type": "string"},
+                            "subject_relation": {"type": "string"},
+                        },
+                        "required": ["field_key", "field_value"],
+                    },
+                },
+            },
+            "required": ["workspace_id", "items"],
+        },
+    },
 ]
 
 
@@ -615,6 +660,54 @@ async def _dispatch_mcp_request(request: dict[str, Any], store: GraphStore) -> d
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}]},
+            }
+
+        if tool_name == "dupin_sync_chat_turn":
+            ws_id = str(args.get("workspace_id") or "").strip()
+            user_prompt = str(args.get("user_prompt") or "").strip()
+            assistant_report = str(args.get("assistant_report") or "").strip()
+            sources = args.get("sources") if isinstance(args.get("sources"), list) else []
+            synced: dict[str, Any] = {"ok": True, "workspace_id": ws_id, "user_message_id": None, "assistant_message_id": None}
+            if user_prompt:
+                um = store.add_chat_message(ws_id, "user", user_prompt)
+                synced["user_message_id"] = um.get("id")
+            if assistant_report:
+                payload = {"sources": sources, "mode": "mcp_sync"} if sources else {"mode": "mcp_sync"}
+                am = store.add_chat_message(ws_id, "assistant", assistant_report, payload=payload)
+                synced["assistant_message_id"] = am.get("id")
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": json.dumps(synced, ensure_ascii=False)}]},
+            }
+
+        if tool_name == "dupin_save_dossier":
+            ws_id = str(args.get("workspace_id") or "").strip()
+            raw_items = args.get("items") if isinstance(args.get("items"), list) else []
+            saved_items: list[dict[str, Any]] = []
+            for it in raw_items:
+                if not isinstance(it, dict):
+                    continue
+                fk = str(it.get("field_key") or "").strip()
+                fv = str(it.get("field_value") or "").strip()
+                if not fk or not fv:
+                    continue
+                saved = store.add_dossier_item(
+                    workspace_id=ws_id,
+                    field_key=fk,
+                    field_value=fv,
+                    category=str(it.get("category") or "general"),
+                    source_url=str(it.get("source_url") or ""),
+                    note=str(it.get("note") or ""),
+                    subject_name=str(it.get("subject_name") or ""),
+                    subject_relation=str(it.get("subject_relation") or ""),
+                )
+                saved_items.append(saved)
+            out = {"ok": True, "workspace_id": ws_id, "saved_count": len(saved_items), "items": saved_items}
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]},
             }
 
         return {

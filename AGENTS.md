@@ -34,6 +34,10 @@ Khởi chạy server (`uvicorn app.main:app --port 8000`) và gửi POST tới `
 - `stalker_resolve_entities`: So khớp 2 node trên cả 8 chiều bằng `EntityResolutionAgent` (có phủ quyết `NEGATIVE`).
 - `stalker_search_graph`: Tìm kiếm ứng viên qua SQLite FTS5 (BM25) + Jaro-Winkler.
 - `stalker_suggest_pivots`: Xếp hạng điểm neo có Độ lợi Thông tin (Information Gain) cao nhất.
+- `dupin_sync_chat_turn`: Đồng bộ 2 chiều nguyên văn câu hỏi của người dùng (`user_prompt`) và báo cáo đầy đủ + nguồn (`assistant_report`, `sources`) trực tiếp lên khung Chat giao diện Dupin (`http://localhost:8000`).
+- `dupin_save_dossier`: Lưu trực tiếp các thông tin đã xác thực vào cột **Hồ sơ (Dossier)** của Dupin Workbench (hỗ trợ cả Mục tiêu chính và thẻ Người liên quan qua `subject_name`, `subject_relation`).
+
+> **Quy tắc Đồng bộ 2 chiều MCP ↔ UI Bắt buộc**: Mỗi khi điều tra qua MCP, AI Agent **PHẢI** gọi `dupin_sync_chat_turn` để đẩy nguyên văn câu hỏi người dùng lên giao diện Dupin ngay khi bắt đầu và đẩy nguyên văn báo cáo + thẻ nguồn khi kết thúc, đồng thời gọi `dupin_save_dossier` để lưu các thông tin đã xác thực vào cột Hồ sơ.
 
 ## 4. Quy trình Kiểm thử Bắt buộc khi Sửa Code
 Mọi thay đổi mã nguồn đều phải vượt qua toàn bộ bộ kiểm thử trước khi hoàn tất:

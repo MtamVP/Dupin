@@ -73,3 +73,78 @@ def test_gatekeeper_diacritic_toponym_veto_thanh_hoa_vs_thanh_hoa() -> None:
     decision = _evaluate_relevance_detailed(snippet, "https://example.vn/thanh-hoa", parsed)
     assert decision.accepted is False
     assert decision.reject_reason == "diacritic_toponym_veto"
+
+
+def test_mcp_two_way_ui_sync_chat_and_dossier(tmp_path) -> None:
+    import asyncio
+    import json
+    from app.core.graph_store import GraphStore
+    from app.core.schemas import WorkspaceCreate
+    from app.mcp_server import handle_mcp_request
+
+    store = GraphStore(tmp_path / "mcp_sync.db")
+    ws = store.create_workspace(WorkspaceCreate(name="MCP Sync Test"))
+
+    # 1. Sync user prompt + full assistant report with sources
+    resp_chat = asyncio.run(
+        handle_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "dupin_sync_chat_turn",
+                    "arguments": {
+                        "workspace_id": ws.id,
+                        "user_prompt": "Điều tra ông A qua MCP",
+                        "assistant_report": "Báo cáo đầy đủ về ông A",
+                        "sources": [{"title": "Nguồn 1", "url": "https://example.vn/a", "snippet": "Trích dẫn"}],
+                    },
+                },
+            },
+            store,
+        )
+    )
+    chat_out = json.loads(resp_chat["result"]["content"][0]["text"])
+    assert chat_out["ok"] is True
+    assert chat_out["user_message_id"]
+    assert chat_out["assistant_message_id"]
+
+    msgs = store.list_chat_messages(ws.id)
+    assert len(msgs) == 2
+    assert msgs[0]["role"] == "user" and msgs[0]["content"] == "Điều tra ông A qua MCP"
+    assert msgs[1]["role"] == "assistant" and msgs[1]["content"] == "Báo cáo đầy đủ về ông A"
+
+    # 2. Save primary + related-person dossier items via MCP
+    resp_dos = asyncio.run(
+        handle_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "dupin_save_dossier",
+                    "arguments": {
+                        "workspace_id": ws.id,
+                        "items": [
+                            {"field_key": "Họ và tên", "field_value": "Nguyễn Văn A", "source_url": "https://example.vn/a"},
+                            {
+                                "field_key": "Chức vụ",
+                                "field_value": "Giám đốc",
+                                "subject_name": "Trần Văn B",
+                                "subject_relation": "Đối tác",
+                            },
+                        ],
+                    },
+                },
+            },
+            store,
+        )
+    )
+    dos_out = json.loads(resp_dos["result"]["content"][0]["text"])
+    assert dos_out["ok"] is True
+    assert dos_out["saved_count"] == 2
+    dossier = store.list_dossier_items(ws.id)
+    assert len(dossier) == 2
+    assert any(d["subject_name"] == "Trần Văn B" for d in dossier)
+
