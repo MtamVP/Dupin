@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from pydantic import BaseModel, Field
 
 
@@ -22,6 +24,11 @@ class InvestigationPlaybook(BaseModel):
     title: str
     description: str
     target_persona: str
+    recommended_tools: list[str] = Field(default_factory=list)
+    recommended_plugins: list[str] = Field(default_factory=list)
+    gatekeeper_hints: list[str] = Field(default_factory=list)
+    dossier_schema: list[str] = Field(default_factory=list)
+    source: str = "builtin"
     steps: list[PlaybookStep] = Field(default_factory=list)
 
 
@@ -105,7 +112,7 @@ BUILTIN_PLAYBOOKS: dict[str, InvestigationPlaybook] = {
 
 
 class PlaybookRegistry:
-    """Manages built-in and user-taught OSINT playbooks."""
+    """Manages internal fallback templates for automated MCTS hypothesis initialization."""
 
     def __init__(self) -> None:
         self._playbooks: dict[str, InvestigationPlaybook] = dict(BUILTIN_PLAYBOOKS)
@@ -113,9 +120,15 @@ class PlaybookRegistry:
     def list_playbooks(self) -> list[InvestigationPlaybook]:
         return list(self._playbooks.values())
 
+    def get_playbook_or_none(self, playbook_id: str) -> Optional[InvestigationPlaybook]:
+        return self._playbooks.get(playbook_id)
+
     def get_playbook(self, playbook_id: str) -> InvestigationPlaybook:
         return self._playbooks.get(playbook_id, BUILTIN_PLAYBOOKS["vietnam_student_alumni"])
 
     def register_playbook(self, playbook: InvestigationPlaybook) -> InvestigationPlaybook:
         self._playbooks[playbook.id] = playbook
         return playbook
+
+
+playbook_registry = PlaybookRegistry()

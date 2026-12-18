@@ -1,70 +1,98 @@
-/* DESIGN.md Design Tokens — Single source of truth for Stalker++ UI.
- * All components and stylesheets MUST reference these CSS variables (no hard-coded hex values).
- */
+/* Design Tokens — Porcelain & Cobalt Light-First Studio with Harmonized Deep Obsidian Dark Mode. */
 
 :root {
   color-scheme: light;
-  /* Colors — Brand & Accent (Cursor Orange reserved ONLY for primary CTA & logo) */
-  --color-primary: #f54e00;
-  --color-primary-active: #d04200;
-  --color-on-primary: #ffffff;
+  /* Brand & Accent — Crisp Indigo-Cobalt */
+  --color-primary: oklch(0.535 0.210 264);
+  --color-primary-active: oklch(0.465 0.205 264);
+  --color-on-primary: oklch(0.995 0.002 250);
+  --color-brand-gradient: linear-gradient(135deg, oklch(0.545 0.215 264) 0%, oklch(0.605 0.175 228) 100%);
 
-  /* Colors — Text (Neutral Gray / Obsidian scale, R <= B) */
-  --color-ink: #18181a;
-  --color-body: #52525b;
-  --color-body-strong: #18181a;
-  --color-muted: #71717a;
-  --color-muted-soft: #a1a1aa;
+  /* Text — Cool Slate Ink Scale */
+  --color-ink: oklch(0.205 0.022 260);
+  --color-body: oklch(0.390 0.018 258);
+  --color-body-strong: oklch(0.205 0.022 260);
+  --color-muted: oklch(0.540 0.016 256);
+  --color-muted-soft: oklch(0.680 0.012 255);
 
-  /* Colors — Hairlines */
-  --color-hairline: #e4e4e7;
-  --color-hairline-soft: #f4f4f5;
-  --color-hairline-strong: #d4d4d8;
+  /* Feather-Light Hairlines */
+  --color-hairline: oklch(0.912 0.010 252);
+  --color-hairline-soft: oklch(0.946 0.007 252);
+  --color-hairline-strong: oklch(0.840 0.015 256);
 
-  /* Colors — Surfaces */
-  --color-sidebar: #f4f4f6;
-  --color-canvas: #fafafa;
-  --color-canvas-soft: #f4f4f5;
-  --color-surface-card: #ffffff;
-  --color-surface-strong: #e4e4e7;
+  /* Luminous Studio Surfaces */
+  --color-sidebar: oklch(0.994 0.002 255);
+  --color-canvas: oklch(0.973 0.006 250);
+  --color-canvas-soft: oklch(0.952 0.009 250);
+  --color-surface-card: oklch(1.000 0 0);
+  --color-surface-strong: oklch(0.935 0.016 258);
+  --color-header-glass: oklch(0.994 0.003 250 / 0.84);
 
-  /* Colors — Pipeline Timeline Pastels (ONLY for pipeline progress pills) */
-  --color-timeline-thinking: #dfa88f;
-  --color-timeline-grep: #9fc9a2;
-  --color-timeline-read: #9fbbe0;
-  --color-timeline-edit: #c0a8dd;
-  --color-timeline-done: #c08532;
-  --color-on-pastel: #18181a;
+  /* Soft Layered Elevation & Luminous Ambient Wash */
+  --shadow-card: 0 1px 2px oklch(0.25 0.03 260 / 0.04), 0 8px 24px -6px oklch(0.25 0.04 260 / 0.06);
+  --shadow-card-hover: 0 2px 6px oklch(0.25 0.03 260 / 0.06), 0 14px 32px -6px oklch(0.45 0.14 264 / 0.12);
+  --shadow-popover: 0 12px 36px -6px oklch(0.22 0.04 260 / 0.14), 0 2px 10px oklch(0.22 0.03 260 / 0.06);
+  --highlight-inset: inset 0 1px 0 oklch(1 0 0 / 0.92);
+  --canvas-ambient:
+    radial-gradient(68% 44% at 12% 0%, oklch(0.62 0.15 258 / 0.075) 0%, transparent 70%),
+    radial-gradient(52% 40% at 92% 4%, oklch(0.70 0.13 205 / 0.075) 0%, transparent 65%),
+    var(--color-canvas);
+  --hero-bg:
+    radial-gradient(95% 170% at 0% 0%, oklch(0.56 0.20 264 / 0.095) 0%, transparent 56%),
+    radial-gradient(85% 150% at 100% 0%, oklch(0.68 0.14 202 / 0.090) 0%, transparent 54%),
+    var(--color-surface-card);
 
-  /* Colors — Semantic */
-  --color-semantic-error: #cf2d56;
-  --color-semantic-success: #1f8a65;
+  /* Soft Translucent Semantic Tints */
+  --tint-primary-bg: oklch(0.535 0.210 264 / 0.10);
+  --tint-primary-fg: oklch(0.455 0.195 264);
+  --tint-info-bg: oklch(0.590 0.155 228 / 0.11);
+  --tint-info-fg: oklch(0.435 0.145 232);
+  --tint-warn-bg: oklch(0.740 0.160 72 / 0.16);
+  --tint-warn-fg: oklch(0.485 0.145 64);
+  --tint-success-bg: oklch(0.610 0.155 162 / 0.12);
+  --tint-success-fg: oklch(0.420 0.138 162);
+  --tint-error-bg: oklch(0.605 0.185 18 / 0.10);
+  --tint-error-fg: oklch(0.490 0.180 18);
+  --tint-purple-bg: oklch(0.575 0.175 296 / 0.11);
+  --tint-purple-fg: oklch(0.455 0.165 296);
+
+  /* Pipeline Timeline Pastels */
+  --color-timeline-thinking: oklch(0.84 0.08 260);
+  --color-timeline-grep: oklch(0.86 0.08 160);
+  --color-timeline-read: oklch(0.87 0.07 225);
+  --color-timeline-edit: oklch(0.85 0.08 295);
+  --color-timeline-done: oklch(0.535 0.210 264);
+  --color-on-pastel: oklch(0.205 0.022 260);
+
+  /* Semantic */
+  --color-semantic-error: oklch(0.555 0.185 18);
+  --color-semantic-success: oklch(0.515 0.145 162);
 
   /* Typography */
-  --font-sans: 'Inter', system-ui, 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --text-display-lg: 36px;
-  --text-display-md: 26px;
-  --text-display-sm: 22px;
-  --text-title-md: 18px;
-  --text-title-sm: 16px;
-  --text-body-md: 16px;
-  --text-body-sm: 14px;
-  --text-caption: 13px;
+  --text-display-lg: 34px;
+  --text-display-md: 24px;
+  --text-display-sm: 20px;
+  --text-title-md: 17px;
+  --text-title-sm: 15px;
+  --text-body-md: 15px;
+  --text-body-sm: 13.5px;
+  --text-caption: 12.5px;
   --text-caption-upper: 11px;
-  --text-code: 13px;
+  --text-code: 12.5px;
 
-  --tracking-display: -0.015em;
-  --tracking-caption-upper: 0.88px;
+  --tracking-display: -0.02em;
+  --tracking-caption-upper: 0.04em;
 
-  /* Border Radius */
+  /* Modern Soft Radii */
   --radius-none: 0px;
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --radius-pill: 9999px;
 
   /* Spacing */
@@ -77,10 +105,10 @@
   --space-xl: 32px;
   --space-xxl: 48px;
 
-  /* Overlay backdrop (for modals without drop shadows) */
-  --color-backdrop: rgba(18, 18, 19, 0.45);
+  /* Overlay backdrop */
+  --color-backdrop: oklch(0.18 0.025 260 / 0.52);
 
-  /* Semantic aliases for legacy/shared component references */
+  /* Semantic aliases */
   --bg: var(--color-canvas);
   --bg-sidebar: var(--color-sidebar);
   --bg-card: var(--color-surface-card);
@@ -102,26 +130,58 @@
   --neg-soft: var(--color-canvas-soft);
 }
 
-/* Antigravity Neutral Dark Gray / Obsidian Mode — pure neutral charcoal/obsidian (R <= B, zero brown/warm tint) */
+/* Harmonized Cobalt-Obsidian Dark Mode */
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-ink: #ececef;
-  --color-body: #c4c4cc;
-  --color-body-strong: #ececef;
-  --color-muted: #8e8e93;
-  --color-muted-soft: #636366;
+  --color-primary: oklch(0.675 0.185 264);
+  --color-primary-active: oklch(0.615 0.185 264);
+  --color-on-primary: oklch(0.990 0.003 250);
+  --color-brand-gradient: linear-gradient(135deg, oklch(0.635 0.190 264) 0%, oklch(0.675 0.155 224) 100%);
 
-  --color-hairline: #2c2c30;
-  --color-hairline-soft: #242428;
-  --color-hairline-strong: #36363c;
+  --color-ink: oklch(0.950 0.006 250);
+  --color-body: oklch(0.815 0.010 255);
+  --color-body-strong: oklch(0.950 0.006 250);
+  --color-muted: oklch(0.645 0.012 256);
+  --color-muted-soft: oklch(0.500 0.010 258);
 
-  --color-sidebar: #121213;
-  --color-canvas: #18181a;
-  --color-canvas-soft: #1d1d20;
-  --color-surface-card: #202023;
-  --color-surface-strong: #2c2c30;
+  --color-hairline: oklch(0.282 0.012 260);
+  --color-hairline-soft: oklch(0.242 0.010 260);
+  --color-hairline-strong: oklch(0.365 0.015 260);
 
-  --color-semantic-error: #e55376;
-  --color-semantic-success: #3cb388;
-  --color-backdrop: rgba(10, 10, 12, 0.68);
+  --color-sidebar: oklch(0.152 0.009 260);
+  --color-canvas: oklch(0.174 0.010 260);
+  --color-canvas-soft: oklch(0.200 0.011 260);
+  --color-surface-card: oklch(0.218 0.012 260);
+  --color-surface-strong: oklch(0.275 0.016 262);
+  --color-header-glass: oklch(0.176 0.012 260 / 0.84);
+
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.30), 0 8px 22px -4px oklch(0 0 0 / 0.25);
+  --shadow-card-hover: 0 3px 10px oklch(0 0 0 / 0.38), 0 14px 30px -4px oklch(0.52 0.15 264 / 0.18);
+  --shadow-popover: 0 16px 40px oklch(0 0 0 / 0.55), 0 3px 10px oklch(0 0 0 / 0.32);
+  --highlight-inset: inset 0 1px 0 oklch(1 0 0 / 0.065);
+  --canvas-ambient:
+    radial-gradient(64% 40% at 14% 0%, oklch(0.54 0.16 264 / 0.11) 0%, transparent 72%),
+    radial-gradient(50% 38% at 92% 4%, oklch(0.60 0.13 215 / 0.09) 0%, transparent 66%),
+    var(--color-canvas);
+  --hero-bg:
+    radial-gradient(95% 170% at 0% 0%, oklch(0.58 0.18 264 / 0.16) 0%, transparent 56%),
+    radial-gradient(85% 150% at 100% 0%, oklch(0.64 0.13 210 / 0.12) 0%, transparent 54%),
+    var(--color-surface-card);
+
+  --tint-primary-bg: oklch(0.645 0.180 264 / 0.18);
+  --tint-primary-fg: oklch(0.790 0.135 264);
+  --tint-info-bg: oklch(0.650 0.140 228 / 0.17);
+  --tint-info-fg: oklch(0.795 0.110 224);
+  --tint-warn-bg: oklch(0.735 0.150 75 / 0.17);
+  --tint-warn-fg: oklch(0.830 0.115 75);
+  --tint-success-bg: oklch(0.680 0.140 162 / 0.17);
+  --tint-success-fg: oklch(0.785 0.120 162);
+  --tint-error-bg: oklch(0.655 0.175 18 / 0.17);
+  --tint-error-fg: oklch(0.780 0.145 18);
+  --tint-purple-bg: oklch(0.665 0.155 296 / 0.17);
+  --tint-purple-fg: oklch(0.805 0.115 296);
+
+  --color-semantic-error: oklch(0.695 0.170 18);
+  --color-semantic-success: oklch(0.725 0.135 162);
+  --color-backdrop: oklch(0.11 0.010 260 / 0.72);
 }

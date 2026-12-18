@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="dupin-logo-bg" x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#312E81" />
+      <stop offset="48%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+    <radialGradient id="dupin-logo-glow" cx="0.22" cy="0.18" r="0.68">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="16" fill="url(#dupin-logo-bg)" />
+  <rect x="0" y="0" width="64" height="64" rx="16" fill="url(#dupin-logo-glow)" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+  <path d="M42.5 42.5L51.5 51.5" stroke="#7DD3FC" stroke-width="5.2" stroke-linecap="round" />
+  <path
+    d="M17.5 15.5V48.5H31.5C41.8 48.5 48.5 41.6 48.5 32C48.5 22.4 41.8 15.5 31.5 15.5H17.5Z"
+    stroke="#FFFFFF"
+    stroke-width="6.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path d="M32.5 24.5L34.4 30.1L40 32L34.4 33.9L32.5 39.5L30.6 33.9L25 32L30.6 30.1Z" fill="#E0F2FE" />
+</svg>

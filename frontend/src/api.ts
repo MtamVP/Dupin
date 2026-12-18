@@ -2,13 +2,24 @@ import type {
   APIKeyItem,
   AssistantPayload,
   ChatMessage,
+  CrossWorkspaceLink,
   DossierItem,
+  EvidenceSearchHit,
   GeoPoint,
+  GlobalGraphData,
+  GraphEdgeItem,
+  GraphIntelligenceData,
   GraphSnapshotData,
+  HiddenPathResult,
+  HypothesisItem,
   LocalHostConfig,
+  McpActivityEvent,
   PipelineArchitectureInfo,
   PluginInfo,
+  SavedExportFile,
   Workspace,
+  EvidenceSnapshotItem,
+  WorkspaceSourcesAudit,
 } from './types'
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -191,6 +202,34 @@ export const api = {
     }>(`/api/integrations/searxng/test?base_url=${encodeURIComponent(baseUrl)}`),
 
   listPlugins: () => jsonFetch<{ plugins: PluginInfo[] }>('/api/plugins'),
+  togglePlugin: (pluginId: string, enabled: boolean) =>
+    jsonFetch<{ plugin_id: string; enabled: boolean }>(`/api/plugins/${encodeURIComponent(pluginId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    }),
+  runPlugin: (
+    pluginId: string,
+    payload: { query: string; event_type?: string; workspace_id?: string; target_terms?: string[] },
+  ) =>
+    jsonFetch<Record<string, unknown>>(`/api/plugins/${encodeURIComponent(pluginId)}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  listWorkspaceEvidence: (workspaceId: string) =>
+    jsonFetch<{ workspace_id: string; count: number; snapshots: EvidenceSnapshotItem[] }>(
+      `/api/workspaces/${workspaceId}/evidence`,
+    ),
+  archiveWorkspaceEvidence: (workspaceId: string, url: string, title = '') =>
+    jsonFetch<{ ok: boolean; source?: string; snapshot: EvidenceSnapshotItem }>(
+      `/api/workspaces/${workspaceId}/evidence/archive`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, title }),
+      },
+    ),
   getPipelineArchitecture: () => jsonFetch<PipelineArchitectureInfo>('/api/pipeline/architecture'),
   getMcpConfig: () =>
     jsonFetch<{
@@ -205,6 +244,120 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    }),
+  getMcpActivity: (workspaceId?: string | null, limit = 30) => {
+    const qs = new URLSearchParams({ limit: String(limit) })
+    if (workspaceId) qs.set('workspace_id', workspaceId)
+    return jsonFetch<{
+      events: McpActivityEvent[]
+      mcp_http_url: string
+      server_time: string
+    }>(`/api/mcp/activity?${qs.toString()}`)
+  },
+  listWorkspaceExports: (workspaceId: string) =>
+    jsonFetch<{ exports: SavedExportFile[] }>(`/api/workspaces/${workspaceId}/exports`),
+  getCrossWorkspaceLinks: (workspaceId: string, limit = 25) =>
+    jsonFetch<{ workspace_id: string; count: number; links: CrossWorkspaceLink[] }>(
+      `/api/workspaces/${workspaceId}/cross-links?limit=${limit}`,
+    ),
+
+  getGlobalGraph: (limitNodes = 240) =>
+    jsonFetch<GlobalGraphData>(`/api/graph/global?limit_nodes=${limitNodes}`),
+
+  findShortestPath: (source: string, target: string, maxHops = 5, maxPaths = 5) =>
+    jsonFetch<HiddenPathResult>(
+      `/api/graph/shortest-path?source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}&max_hops=${maxHops}&max_paths=${maxPaths}`,
+    ),
+
+  mergeNodes: (workspaceId: string, primaryNodeId: string, mergeNodeIds: string[]) =>
+    jsonFetch<{ ok: boolean; primary_node_id: string; merged_count: number }>(
+      `/api/workspaces/${workspaceId}/nodes/merge`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ primary_node_id: primaryNodeId, merge_node_ids: mergeNodeIds }),
+      },
+    ),
+
+  searchEvidenceVault: (query: string, limit = 12, exactWord = false) =>
+    jsonFetch<{ query: string; count: number; hits: EvidenceSearchHit[] }>(
+      `/api/evidence/search?q=${encodeURIComponent(query)}&limit=${limit}&exact_word=${exactWord ? 'true' : 'false'}`,
+    ),
+
+  listHypotheses: (workspaceId: string) =>
+    jsonFetch<{ workspace_id: string; count: number; hypotheses: HypothesisItem[] }>(
+      `/api/workspaces/${workspaceId}/hypotheses`,
+    ),
+
+  upsertHypothesis: (
+    workspaceId: string,
+    payload: {
+      hypothesis_id?: string
+      statement: string
+      status?: string
+      supporting?: string[]
+      contradicting?: string[]
+      gaps?: string[]
+      confidence?: number
+    },
+  ) =>
+    jsonFetch<{ ok: boolean; hypothesis: HypothesisItem }>(`/api/workspaces/${workspaceId}/hypotheses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteHypothesis: (hypothesisId: string) =>
+    jsonFetch<{ deleted: boolean; id: string }>(`/api/hypotheses/${encodeURIComponent(hypothesisId)}`, {
+      method: 'DELETE',
+    }),
+
+  auditWorkspaceSources: (workspaceId: string, checkLive = false) =>
+    jsonFetch<WorkspaceSourcesAudit>(
+      `/api/workspaces/${workspaceId}/sources?check_live=${checkLive ? 'true' : 'false'}`,
+    ),
+
+  pruneWorkspaceSources: (workspaceId: string, urls: string[]) =>
+    jsonFetch<{ ok: boolean; workspace_id: string; removed_refs: number }>(
+      `/api/workspaces/${workspaceId}/sources/prune`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls }),
+      },
+    ),
+
+  getGraphIntelligence: (workspaceId: string, scope: 'workspace' | 'global' = 'workspace', topKLinks = 12) =>
+    jsonFetch<GraphIntelligenceData>(
+      `/api/workspaces/${workspaceId}/graph/intelligence?scope=${scope}&top_k_links=${topKLinks}`,
+    ),
+
+  patchGraphEdge: (
+    edgeId: string,
+    payload: { status?: string; confidence?: number; evidence_quote?: string; source_url?: string },
+  ) =>
+    jsonFetch<GraphEdgeItem>(`/api/edges/${encodeURIComponent(edgeId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  createGraphEdge: (
+    workspaceId: string,
+    payload: {
+      source_id: string
+      target_id: string
+      relation: string
+      confidence?: number
+      status?: string
+      evidence_quote?: string
+      source_url?: string
+    },
+  ) =>
+    jsonFetch<GraphEdgeItem>(`/api/workspaces/${workspaceId}/edges`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     }),
 
   inspectDocument: (url: string, target_terms: string[]) =>

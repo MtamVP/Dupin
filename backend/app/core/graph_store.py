@@ -154,6 +154,22 @@ class GraphStore:
 
                 CREATE INDEX IF NOT EXISTS idx_source_feedback_ws_norm
                 ON source_feedback (workspace_id, normalized_url);
+
+                CREATE TABLE IF NOT EXISTS hypotheses (
+                    id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL,
+                    statement TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'OPEN',
+                    supporting_json TEXT NOT NULL DEFAULT '[]',
+                    contradicting_json TEXT NOT NULL DEFAULT '[]',
+                    gaps_json TEXT NOT NULL DEFAULT '[]',
+                    confidence REAL NOT NULL DEFAULT 0.5,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_hypotheses_ws
+                ON hypotheses (workspace_id);
                 """
             )
             # Safe additive migration for existing SQLite databases created before `pinned` / entity-scoped dossier columns
@@ -672,6 +688,37 @@ class GraphStore:
             conn.execute(
                 "UPDATE edges SET status = ?, confidence = ? WHERE id = ?",
                 (update.status, new_conf, edge_id),
+            )
+            updated = conn.execute("SELECT * FROM edges WHERE id = ?", (edge_id,)).fetchone()
+        return self._row_to_edge(updated)
+
+    def update_edge(
+        self,
+        edge_id: str,
+        *,
+        status: Optional[str] = None,
+        confidence: Optional[float] = None,
+        evidence_quote: Optional[str] = None,
+        source_url: Optional[str] = None,
+    ) -> Optional[Edge]:
+        """Update status, confidence, evidence quote, or source URL on an existing Knowledge Graph edge."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM edges WHERE id = ?", (edge_id,)).fetchone()
+            if not row:
+                return None
+            new_status = str(status or row["status"]).strip().upper()
+            if new_status not in ("VERIFIED", "HYPOTHESIS", "REJECTED"):
+                new_status = str(row["status"])
+            new_conf = (
+                round(max(0.0, min(1.0, float(confidence))), 3)
+                if confidence is not None
+                else float(row["confidence"])
+            )
+            new_quote = str(evidence_quote).strip() if evidence_quote is not None else str(row["evidence_quote"] or "")
+            new_url = str(source_url).strip() if source_url is not None else str(row["source_url"] or "")
+            conn.execute(
+                "UPDATE edges SET status = ?, confidence = ?, evidence_quote = ?, source_url = ? WHERE id = ?",
+                (new_status, new_conf, new_quote, new_url, edge_id),
             )
             updated = conn.execute("SELECT * FROM edges WHERE id = ?", (edge_id,)).fetchone()
         return self._row_to_edge(updated)
@@ -1384,3 +1431,753 @@ class GraphStore:
                 (workspace_id, norm_url),
             )
             return cur.rowcount > 0
+
+    # --- Cross-Workspace Entity & Anchor Matching ---
+
+    def find_cross_workspace_links(self, workspace_id: str, limit: int = 25) -> list[dict[str, Any]]:
+        """Detect shared entities, Tax IDs (MST), ORCIDs, non-generic emails, and specific URLs across workspaces."""
+        from urllib.parse import urlparse
+
+        stop_labels = {
+            "viet nam",
+            "vietnam",
+            "tp hcm",
+            "tp ho chi minh",
+            "ho chi minh",
+            "thanh pho ho chi minh",
+            "tphcm",
+            "ha noi",
+            "hanoi",
+            "da nang",
+            "can tho",
+            "hcm",
+            "hcmc",
+            "bo y te",
+            "chinh phu",
+            "cong ty",
+            "benh vien",
+            "truong dai hoc",
+            "dai hoc",
+            "so y te",
+            "cuc quan ly duoc",
+            "phong y te",
+            "ubnd",
+            "trung tam",
+            "khoa duoc",
+            "duoc hoc",
+            "y te",
+            "duoc pham",
+            "viet",
+        }
+        generic_email_locals = {
+            "info",
+            "admin",
+            "contact",
+            "support",
+            "noreply",
+            "no-reply",
+            "webmaster",
+            "office",
+            "hello",
+            "sales",
+            "hr",
+        }
+        prefix_re = re.compile(
+            r"^(?:cong ty tnhh mtv|cong ty tnhh|cong ty co phan|cong ty cp|cty tnhh|cty cp|ctcp|cty|tnhh|"
+            r"ttut|pgs\.?\s*ts\.?\s*ds|gs\.?\s*ts\.?\s*ds|pgs\.?\s*ts|gs\.?\s*ts|ts\.?\s*ds|ths|ncvcc|duoc si|bac si|ong|ba)\s+"
+        )
+        mst_re = re.compile(r"(?:mst|ma\s*so\s*thue|ma\s*doanh\s*nghiep|tax\s*id)\s*[:#\-]?\s*(\d{10}(?:-\d{3})?)")
+        orcid_re = re.compile(r"\b(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\b", re.IGNORECASE)
+        email_re = re.compile(r"\b([a-zA-Z0-9._%+-]{2,}@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b")
+
+        def _canonical_entity_key(label: str) -> str:
+            norm = re.sub(r"[^a-z0-9\s]", " ", normalize_text(label or ""))
+            norm = re.sub(r"\s+", " ", norm).strip()
+            for _ in range(3):
+                nxt = prefix_re.sub("", norm).strip()
+                if nxt == norm:
+                    break
+                norm = nxt
+            norm = re.sub(r"\s+", " ", norm).strip()
+            if len(norm) < 4 or norm in stop_labels:
+                return ""
+            return norm
+
+        def _norm_source_url(raw_url: str) -> str:
+            u = (raw_url or "").strip()
+            if not u.startswith(("http://", "https://")):
+                return ""
+            try:
+                p = urlparse(u)
+            except Exception:
+                return ""
+            host = (p.hostname or "").lower().removeprefix("www.")
+            path = (p.path or "").rstrip("/")
+            if not host or len(path) < 4:
+                return ""
+            if host in ("google.com", "www.google.com", "facebook.com", "youtube.com"):
+                return ""
+            return f"{host}{path.lower()}"
+
+        def _collect_anchors(conn: sqlite3.Connection, ws_id: str) -> dict[tuple[str, str], dict[str, str]]:
+            # Map (kind, canonical_key) -> {"value": display_value, "context": short_context}
+            anchors: dict[tuple[str, str], dict[str, str]] = {}
+
+            def _put(kind: str, key: str, value: str, context: str) -> None:
+                if not key:
+                    return
+                k = (kind, key)
+                if k not in anchors or len(value) > len(anchors[k]["value"]):
+                    anchors[k] = {"value": value[:160], "context": context[:180]}
+
+            def _scan_text_identifiers(raw_txt: str, ctx: str) -> None:
+                if not raw_txt:
+                    return
+                norm_txt = normalize_text(raw_txt)
+                for m_mst in mst_re.findall(norm_txt):
+                    _put("tax_id", m_mst, m_mst, ctx)
+                for m_orc in orcid_re.findall(raw_txt):
+                    orc = m_orc.upper()
+                    _put("orcid", orc, orc, ctx)
+                for m_em in email_re.findall(raw_txt):
+                    em_low = m_em.lower()
+                    local_part = em_low.split("@", 1)[0]
+                    if local_part not in generic_email_locals:
+                        _put("email", em_low, em_low, ctx)
+
+            node_rows = conn.execute(
+                "SELECT id, type, label, claims_json, dynamic_traits_json FROM nodes WHERE workspace_id = ?",
+                (ws_id,),
+            ).fetchall()
+            for nr in node_rows:
+                lbl = str(nr["label"] or "").strip()
+                ekey = _canonical_entity_key(lbl)
+                if ekey:
+                    _put("entity", ekey, lbl, f"Node ({nr['type']}): {lbl}")
+                _scan_text_identifiers(
+                    f"{lbl} {nr['claims_json'] or ''} {nr['dynamic_traits_json'] or ''}",
+                    f"Node: {lbl}",
+                )
+
+            edge_rows = conn.execute(
+                "SELECT relation, evidence_quote, source_url FROM edges WHERE workspace_id = ?",
+                (ws_id,),
+            ).fetchall()
+            for er in edge_rows:
+                _scan_text_identifiers(er["evidence_quote"] or "", f"Edge ({er['relation']})")
+                u_key = _norm_source_url(er["source_url"] or "")
+                if u_key:
+                    _put("source_url", u_key, er["source_url"], f"Edge ({er['relation']})")
+
+            dos_rows = conn.execute(
+                "SELECT field_key, field_value, source_url, note, COALESCE(subject_name, '') AS subject_name "
+                "FROM dossier_items WHERE workspace_id = ?",
+                (ws_id,),
+            ).fetchall()
+            for dr in dos_rows:
+                subj = str(dr["subject_name"] or "").strip()
+                if subj:
+                    skey = _canonical_entity_key(subj)
+                    if skey:
+                        _put("entity", skey, subj, f"Dossier subject: {subj}")
+                fk = str(dr["field_key"] or "")
+                fv = str(dr["field_value"] or "")
+                ctx = f"Dossier: {fk}"
+                _scan_text_identifiers(f"{fk}: {fv} {dr['note'] or ''}", ctx)
+                u_key = _norm_source_url(dr["source_url"] or "")
+                if u_key:
+                    _put("source_url", u_key, dr["source_url"], ctx)
+
+            return anchors
+
+        weights = {"tax_id": 3.0, "orcid": 3.0, "email": 2.5, "entity": 2.0, "source_url": 1.5}
+        with self._connect() as conn:
+            src_ws = conn.execute("SELECT id, name FROM workspaces WHERE id = ?", (workspace_id,)).fetchone()
+            if not src_ws:
+                return []
+            src_anchors = _collect_anchors(conn, workspace_id)
+            if not src_anchors:
+                return []
+
+            other_ws_rows = conn.execute(
+                "SELECT id, name FROM workspaces WHERE id != ? ORDER BY created_at DESC",
+                (workspace_id,),
+            ).fetchall()
+
+            src_entities = [(k[1], v) for k, v in src_anchors.items() if k[0] == "entity"]
+            links: list[dict[str, Any]] = []
+
+            for ow in other_ws_rows:
+                oid = str(ow["id"])
+                other_anchors = _collect_anchors(conn, oid)
+                if not other_anchors:
+                    continue
+
+                shared: list[dict[str, str]] = []
+                seen_norm: set[tuple[str, str]] = set()
+                score = 0.0
+
+                # 1. Exact key matches across all kinds
+                for (kind, key), s_info in src_anchors.items():
+                    if (kind, key) in other_anchors:
+                        t_info = other_anchors[(kind, key)]
+                        seen_norm.add((kind, key))
+                        score += weights.get(kind, 1.5)
+                        shared.append(
+                            {
+                                "kind": kind,
+                                "value": s_info["value"],
+                                "normalized": key,
+                                "source_context": s_info["context"],
+                                "target_context": t_info["context"],
+                            }
+                        )
+
+                # 2. Clean entity containment match (e.g. "duoc pham sala" vs "cong ty tnhh duoc pham sala")
+                other_entities = [(k[1], v) for k, v in other_anchors.items() if k[0] == "entity"]
+                for s_key, s_info in src_entities:
+                    for o_key, o_info in other_entities:
+                        if s_key == o_key:
+                            continue
+                        shorter, longer = (s_key, o_key) if len(s_key) <= len(o_key) else (o_key, s_key)
+                        if len(shorter) < 8 or len(shorter.split()) < 2:
+                            continue
+                        if ("entity", shorter) in seen_norm or ("entity", longer) in seen_norm:
+                            continue
+                        if re.search(rf"(?<![a-z0-9]){re.escape(shorter)}(?![a-z0-9])", longer):
+                            seen_norm.add(("entity", shorter))
+                            seen_norm.add(("entity", longer))
+                            score += 1.8
+                            shared.append(
+                                {
+                                    "kind": "entity",
+                                    "value": f"{s_info['value']} <-> {o_info['value']}"[:160],
+                                    "normalized": shorter,
+                                    "source_context": s_info["context"],
+                                    "target_context": o_info["context"],
+                                }
+                            )
+
+                if shared:
+                    links.append(
+                        {
+                            "target_workspace_id": oid,
+                            "target_workspace_name": str(ow["name"]),
+                            "match_score": round(score, 2),
+                            "match_count": len(shared),
+                            "shared_anchors": shared[:12],
+                        }
+                    )
+
+        links.sort(key=lambda item: (float(item["match_score"]), int(item["match_count"])), reverse=True)
+        return links[: max(1, min(int(limit or 25), 50))]
+
+    # --- Entity Merge, Global Master Graph & ACH Hypotheses Matrix ---
+
+    def merge_nodes(
+        self,
+        workspace_id: str,
+        primary_node_id: str,
+        merge_node_ids: list[str],
+    ) -> Optional[dict[str, Any]]:
+        """Merge duplicate nodes in a workspace into `primary_node_id`, preserving claims & relinking edges."""
+        clean_merges = [str(nid).strip() for nid in (merge_node_ids or []) if str(nid).strip() and str(nid).strip() != primary_node_id]
+        if not clean_merges:
+            return None
+
+        now = utc_now()
+        with self._connect() as conn:
+            p_row = conn.execute(
+                "SELECT * FROM nodes WHERE id = ? AND workspace_id = ?",
+                (primary_node_id, workspace_id),
+            ).fetchone()
+            if not p_row:
+                return None
+            primary_node = self._row_to_node(p_row)
+            merged_rows = [
+                conn.execute(
+                    "SELECT * FROM nodes WHERE id = ? AND workspace_id = ?",
+                    (mid, workspace_id),
+                ).fetchone()
+                for mid in clean_merges
+            ]
+            merged_nodes = [self._row_to_node(r) for r in merged_rows if r is not None]
+            if not merged_nodes:
+                return None
+
+            # Merge claims & aliases
+            by_kv: dict[tuple[str, str], FeatureClaim] = {}
+            merged_claims: list[FeatureClaim] = []
+            for c in primary_node.claims:
+                sig = (c.key, normalize_text(str(c.value)) or str(c.value))
+                by_kv[sig] = c
+                merged_claims.append(c)
+
+            aliases = list(primary_node.dynamic_traits.get("aliases") or [])
+            for mn in merged_nodes:
+                if mn.label.strip() and mn.label.strip().lower() != primary_node.label.strip().lower():
+                    if mn.label.strip() not in aliases:
+                        aliases.append(mn.label.strip())
+                for k, v in (mn.dynamic_traits or {}).items():
+                    if k == "aliases" and isinstance(v, list):
+                        for al in v:
+                            if str(al).strip() and str(al).strip() not in aliases:
+                                aliases.append(str(al).strip())
+                    elif k not in primary_node.dynamic_traits and v:
+                        primary_node.dynamic_traits[k] = v
+                for c in mn.claims:
+                    sig = (c.key, normalize_text(str(c.value)) or str(c.value))
+                    if sig not in by_kv:
+                        by_kv[sig] = c
+                        merged_claims.append(c)
+                    elif c.confidence > by_kv[sig].confidence:
+                        by_kv[sig].confidence = c.confidence
+                primary_node.confidence = max(primary_node.confidence, mn.confidence)
+
+            if aliases:
+                primary_node.dynamic_traits["aliases"] = aliases[:16]
+            primary_node.claims = merged_claims
+            primary_node.confidence = compute_bayesian_confidence(primary_node.confidence, merged_claims)
+            primary_node.updated_at = now
+
+            conn.execute(
+                "UPDATE nodes SET claims_json = ?, dynamic_traits_json = ?, confidence = ?, updated_at = ? WHERE id = ?",
+                (
+                    json.dumps([c.model_dump(mode="json") for c in primary_node.claims]),
+                    json.dumps(primary_node.dynamic_traits),
+                    primary_node.confidence,
+                    now.isoformat(),
+                    primary_node.id,
+                ),
+            )
+            self._sync_fts(conn, primary_node)
+
+            # Re-point edges from merged nodes -> primary_node_id, eliminate self-loops & duplicates
+            relinked = 0
+            merged_id_set = {mn.id for mn in merged_nodes}
+            ws_edges = conn.execute(
+                "SELECT * FROM edges WHERE workspace_id = ?",
+                (workspace_id,),
+            ).fetchall()
+            seen_triples: set[tuple[str, str, str]] = set()
+            for er in ws_edges:
+                sid = str(er["source_id"])
+                tid = str(er["target_id"])
+                rel = str(er["relation"])
+                changed = False
+                if sid in merged_id_set:
+                    sid = primary_node.id
+                    changed = True
+                if tid in merged_id_set:
+                    tid = primary_node.id
+                    changed = True
+                if sid == tid or (sid, tid, rel) in seen_triples:
+                    conn.execute("DELETE FROM edges WHERE id = ?", (er["id"],))
+                    continue
+                seen_triples.add((sid, tid, rel))
+                if changed:
+                    conn.execute(
+                        "UPDATE edges SET source_id = ?, target_id = ? WHERE id = ?",
+                        (sid, tid, er["id"]),
+                    )
+                    relinked += 1
+
+            for mid in merged_id_set:
+                conn.execute("DELETE FROM nodes_fts WHERE node_id = ?", (mid,))
+                conn.execute("DELETE FROM nodes WHERE id = ?", (mid,))
+
+        try:
+            from app.core.live_events import live_event_hub
+
+            live_event_hub.publish(
+                "graph_updated",
+                {"merged_into": primary_node.id, "merged_count": len(merged_nodes), "relinked_edges": relinked},
+                workspace_id=workspace_id,
+            )
+        except Exception:
+            pass
+
+        return {
+            "ok": True,
+            "workspace_id": workspace_id,
+            "primary_node": primary_node.model_dump(mode="json"),
+            "merged_count": len(merged_nodes),
+            "relinked_edges": relinked,
+        }
+
+    def build_global_master_graph(self, limit_nodes: int = 240) -> dict[str, Any]:
+        """Build a unified cross-workspace Knowledge Graph linking shared entities, MSTs, and ORCIDs."""
+        import hashlib as _hashlib
+
+        stop_labels = {
+            "viet nam",
+            "vietnam",
+            "tp hcm",
+            "tp ho chi minh",
+            "ho chi minh",
+            "thanh pho ho chi minh",
+            "tphcm",
+            "ha noi",
+            "hanoi",
+            "da nang",
+            "can tho",
+            "hcm",
+            "hcmc",
+            "bo y te",
+            "chinh phu",
+            "cong ty",
+            "benh vien",
+            "truong dai hoc",
+            "dai hoc",
+            "so y te",
+            "cuc quan ly duoc",
+            "ubnd",
+            "trung tam",
+            "khoa duoc",
+            "duoc hoc",
+            "y te",
+            "duoc pham",
+        }
+        prefix_re = re.compile(
+            r"^(?:cong ty tnhh mtv|cong ty tnhh|cong ty co phan|cong ty cp|cty tnhh|cty cp|ctcp|cty|tnhh|"
+            r"ttut|pgs\.?\s*ts\.?\s*ds|gs\.?\s*ts\.?\s*ds|pgs\.?\s*ts|gs\.?\s*ts|ts\.?\s*ds|ths|ncvcc|duoc si|bac si|ong|ba)\s+"
+        )
+        mst_re = re.compile(r"(?:mst|ma\s*so\s*thue|ma\s*doanh\s*nghiep|tax\s*id)\s*[:#\-]?\s*(\d{10}(?:-\d{3})?)")
+        orcid_re = re.compile(r"\b(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\b", re.IGNORECASE)
+
+        def _canon_key(label: str) -> str:
+            norm = re.sub(r"[^a-z0-9\s]", " ", normalize_text(label or ""))
+            norm = re.sub(r"\s+", " ", norm).strip()
+            for _ in range(3):
+                nxt = prefix_re.sub("", norm).strip()
+                if nxt == norm:
+                    break
+                norm = nxt
+            norm = re.sub(r"\s+", " ", norm).strip()
+            if len(norm) < 4 or norm in stop_labels:
+                return ""
+            return norm
+
+        def _master_id(kind: str, key: str) -> str:
+            return f"g_{_hashlib.sha1(f'{kind}:{key}'.encode('utf-8')).hexdigest()[:12]}"
+
+        with self._connect() as conn:
+            ws_rows = conn.execute("SELECT id, name FROM workspaces ORDER BY created_at DESC").fetchall()
+            ws_names = {str(w["id"]): str(w["name"]) for w in ws_rows}
+            node_rows = conn.execute("SELECT * FROM nodes").fetchall()
+            edge_rows = conn.execute("SELECT * FROM edges").fetchall()
+            dos_rows = conn.execute(
+                "SELECT workspace_id, field_key, field_value, source_url, note, COALESCE(subject_name, '') AS subject_name FROM dossier_items"
+            ).fetchall()
+
+        master_nodes: dict[str, dict[str, Any]] = {}
+        local_to_master: dict[str, str] = {}
+        ws_node_degree: dict[str, int] = {}
+        for er in edge_rows:
+            ws_node_degree[str(er["source_id"])] = ws_node_degree.get(str(er["source_id"]), 0) + 1
+            ws_node_degree[str(er["target_id"])] = ws_node_degree.get(str(er["target_id"]), 0) + 1
+
+        ws_best_node: dict[str, str] = {}
+        ws_mst_links: dict[str, set[str]] = {}  # mst -> set(local_node_id or ws primary)
+        ws_orcid_links: dict[str, set[str]] = {}
+
+        # 1. Canonicalize all workspace nodes into master nodes
+        for nr in node_rows:
+            nid = str(nr["id"])
+            wid = str(nr["workspace_id"])
+            lbl = str(nr["label"] or "").strip()
+            ntype = str(nr["type"] or "Org")
+            ckey = _canon_key(lbl)
+            m_key = ckey if ckey else f"raw_{nid}"
+            mid = _master_id("entity", m_key)
+            local_to_master[nid] = mid
+
+            # Track primary (highest-degree) Person/Org node per workspace for shared-anchor bridging
+            prev_best = ws_best_node.get(wid)
+            cur_score = ws_node_degree.get(nid, 0) + (5 if ntype == "Person" else 0)
+            prev_score = (ws_node_degree.get(prev_best, 0) + 5) if prev_best else -1
+            if prev_best is None or cur_score > prev_score:
+                ws_best_node[wid] = nid
+
+            if mid not in master_nodes:
+                master_nodes[mid] = {
+                    "id": mid,
+                    "workspace_id": wid,
+                    "workspace_ids": [wid],
+                    "workspace_names": [ws_names.get(wid, "")],
+                    "member_node_ids": [nid],
+                    "type": ntype,
+                    "label": lbl,
+                    "normalized_label": m_key,
+                    "claims": [],
+                    "confidence": float(nr["confidence"] or 0.5),
+                    "occurrence_count": 1,
+                }
+            else:
+                mn = master_nodes[mid]
+                mn["occurrence_count"] += 1
+                mn["member_node_ids"].append(nid)
+                mn["confidence"] = max(mn["confidence"], float(nr["confidence"] or 0.5))
+                if wid not in mn["workspace_ids"]:
+                    mn["workspace_ids"].append(wid)
+                    mn["workspace_names"].append(ws_names.get(wid, ""))
+                if len(lbl) > len(mn["label"]) and len(lbl) <= 64:
+                    mn["label"] = lbl
+
+            blob = normalize_text(f"{lbl} {nr['claims_json'] or ''} {nr['dynamic_traits_json'] or ''}")
+            for m_mst in mst_re.findall(blob):
+                ws_mst_links.setdefault(m_mst, set()).add(mid)
+            for m_orc in orcid_re.findall(f"{lbl} {nr['claims_json'] or ''}"):
+                ws_orcid_links.setdefault(m_orc.upper(), set()).add(mid)
+
+        # 2. Link Dossier & Edge Tax IDs / ORCIDs to shared master anchor nodes
+        anchor_sources: list[tuple[str, str, str, str]] = []  # (kind, val, ws_id, context)
+        for er in edge_rows:
+            wid = str(er["workspace_id"])
+            sid_m = local_to_master.get(str(er["source_id"]))
+            tid_m = local_to_master.get(str(er["target_id"]))
+            eq_norm = normalize_text(er["evidence_quote"] or "")
+            for m_mst in mst_re.findall(eq_norm):
+                for node_m in (sid_m, tid_m):
+                    if node_m:
+                        ws_mst_links.setdefault(m_mst, set()).add(node_m)
+                anchor_sources.append(("MST", m_mst, wid, f"Edge: {er['relation']}"))
+            for m_orc in orcid_re.findall(er["evidence_quote"] or ""):
+                if sid_m:
+                    ws_orcid_links.setdefault(m_orc.upper(), set()).add(sid_m)
+                anchor_sources.append(("ORCID", m_orc.upper(), wid, f"Edge: {er['relation']}"))
+
+        # Map canonical entity key -> master_id for resolving dossier subject_name hits
+        ckey_to_master: dict[str, str] = {
+            mn["normalized_label"]: mid for mid, mn in master_nodes.items() if mn["normalized_label"]
+        }
+        for dr in dos_rows:
+            wid = str(dr["workspace_id"])
+            txt = f"{dr['field_key'] or ''}: {dr['field_value'] or ''} {dr['note'] or ''}"
+            txt_norm = normalize_text(txt)
+            # Pick best master node in this workspace associated with the dossier row (prefer mentioned entity, else workspace primary)
+            attached_mids: list[str] = []
+            for k_ent, ent_mid in ckey_to_master.items():
+                if len(k_ent) >= 6 and k_ent in txt_norm and wid in master_nodes[ent_mid]["workspace_ids"]:
+                    attached_mids.append(ent_mid)
+            if not attached_mids and wid in ws_best_node and ws_best_node[wid] in local_to_master:
+                attached_mids.append(local_to_master[ws_best_node[wid]])
+
+            for m_mst in mst_re.findall(txt_norm):
+                for am in attached_mids:
+                    ws_mst_links.setdefault(m_mst, set()).add(am)
+                anchor_sources.append(("MST", m_mst, wid, f"Dossier: {dr['field_key']}"))
+            for m_orc in orcid_re.findall(txt):
+                for am in attached_mids:
+                    ws_orcid_links.setdefault(m_orc.upper(), set()).add(am)
+                anchor_sources.append(("ORCID", m_orc.upper(), wid, f"Dossier: {dr['field_key']}"))
+
+        # 3. Map workspace edges to canonical master edges
+        master_edges: list[dict[str, Any]] = []
+        seen_edge_keys: set[tuple[str, str, str]] = set()
+        for er in edge_rows:
+            sid_m = local_to_master.get(str(er["source_id"]))
+            tid_m = local_to_master.get(str(er["target_id"]))
+            if not sid_m or not tid_m or sid_m == tid_m:
+                continue
+            rel = str(er["relation"])
+            if (sid_m, tid_m, rel) in seen_edge_keys:
+                continue
+            seen_edge_keys.add((sid_m, tid_m, rel))
+            wid = str(er["workspace_id"])
+            master_edges.append(
+                {
+                    "id": str(er["id"]),
+                    "workspace_id": wid,
+                    "workspace_name": ws_names.get(wid, ""),
+                    "source_id": sid_m,
+                    "target_id": tid_m,
+                    "relation": rel,
+                    "confidence": float(er["confidence"] or 0.5),
+                    "status": str(er["status"] or "VERIFIED"),
+                    "evidence_quote": str(er["evidence_quote"] or ""),
+                    "source_url": str(er["source_url"] or ""),
+                }
+            )
+
+        # 4. Materialize shared MST / ORCID bridge nodes & edges when linked across >=2 nodes/workspaces
+        def _add_shared_anchor(kind: str, val: str, targets: set[str], rel_name: str) -> None:
+            ws_touched = {
+                wid for mid in targets if mid in master_nodes for wid in master_nodes[mid]["workspace_ids"]
+            }
+            if len(ws_touched) < 2 and len(targets) < 2:
+                return
+            amid = _master_id(kind, val)
+            if amid not in master_nodes:
+                master_nodes[amid] = {
+                    "id": amid,
+                    "workspace_id": next(iter(ws_touched), ""),
+                    "workspace_ids": sorted(ws_touched),
+                    "workspace_names": [ws_names.get(w, "") for w in sorted(ws_touched)],
+                    "member_node_ids": [amid],
+                    "type": "TechnicalArtifact",
+                    "label": f"{kind} {val}",
+                    "normalized_label": val.lower(),
+                    "claims": [],
+                    "confidence": 0.96,
+                    "occurrence_count": len(ws_touched),
+                }
+            for tgt_mid in sorted(targets):
+                if tgt_mid == amid or (tgt_mid, amid, rel_name) in seen_edge_keys:
+                    continue
+                seen_edge_keys.add((tgt_mid, amid, rel_name))
+                master_edges.append(
+                    {
+                        "id": f"e_{amid}_{tgt_mid}",
+                        "workspace_id": master_nodes[tgt_mid]["workspace_id"],
+                        "workspace_name": ", ".join(master_nodes[tgt_mid]["workspace_names"][:2]),
+                        "source_id": tgt_mid,
+                        "target_id": amid,
+                        "relation": rel_name,
+                        "confidence": 0.95,
+                        "status": "VERIFIED",
+                        "evidence_quote": f"Neo {kind} {val} trùng khớp xuyên chuyên án",
+                        "source_url": "",
+                    }
+                )
+
+        for mst_val, tgts in ws_mst_links.items():
+            _add_shared_anchor("MST", mst_val, tgts, "SHARED_MST_ANCHOR")
+        for orc_val, tgts in ws_orcid_links.items():
+            _add_shared_anchor("ORCID", orc_val, tgts, "SHARED_ORCID_ANCHOR")
+
+        # Prioritize bridge nodes (present in >=2 workspaces) + high-degree nodes
+        deg_map: dict[str, int] = {}
+        for me in master_edges:
+            deg_map[me["source_id"]] = deg_map.get(me["source_id"], 0) + 1
+            deg_map[me["target_id"]] = deg_map.get(me["target_id"], 0) + 1
+
+        all_master_list = list(master_nodes.values())
+        all_master_list.sort(
+            key=lambda n: (len(n["workspace_ids"]) > 1, deg_map.get(n["id"], 0), n["confidence"]),
+            reverse=True,
+        )
+        safe_lim = max(20, min(int(limit_nodes or 240), 500))
+        top_nodes = all_master_list[:safe_lim]
+        top_ids = {n["id"] for n in top_nodes}
+        top_edges = [e for e in master_edges if e["source_id"] in top_ids and e["target_id"] in top_ids]
+        bridge_cnt = sum(1 for n in top_nodes if len(n["workspace_ids"]) >= 2)
+
+        return {
+            "nodes": top_nodes,
+            "edges": top_edges,
+            "total_workspaces": len(ws_rows),
+            "total_nodes": len(master_nodes),
+            "total_edges": len(master_edges),
+            "bridge_nodes_count": bridge_cnt,
+        }
+
+    # --- ACH Competing Hypotheses CRUD ---
+
+    def list_hypotheses(self, workspace_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM hypotheses WHERE workspace_id = ? ORDER BY confidence DESC, updated_at DESC",
+                (workspace_id,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            out.append(
+                {
+                    "id": str(r["id"]),
+                    "workspace_id": str(r["workspace_id"]),
+                    "statement": str(r["statement"]),
+                    "status": str(r["status"]),
+                    "supporting": json.loads(r["supporting_json"] or "[]"),
+                    "contradicting": json.loads(r["contradicting_json"] or "[]"),
+                    "gaps": json.loads(r["gaps_json"] or "[]"),
+                    "confidence": float(r["confidence"] or 0.5),
+                    "updated_at": str(r["updated_at"]),
+                }
+            )
+        return out
+
+    def upsert_hypothesis(
+        self,
+        workspace_id: str,
+        statement: str,
+        *,
+        status: str = "OPEN",
+        supporting: Optional[list[str]] = None,
+        contradicting: Optional[list[str]] = None,
+        gaps: Optional[list[str]] = None,
+        confidence: float = 0.5,
+        hypothesis_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        clean_stmt = str(statement or "").strip()
+        if not clean_stmt:
+            raise ValueError("Hypothesis statement is required")
+        clean_status = str(status or "OPEN").strip().upper()
+        if clean_status not in ("OPEN", "SUPPORTED", "REFUTED", "INCONCLUSIVE"):
+            clean_status = "OPEN"
+        sup = [str(x).strip() for x in (supporting or []) if str(x or "").strip()]
+        con = [str(x).strip() for x in (contradicting or []) if str(x or "").strip()]
+        gp = [str(x).strip() for x in (gaps or []) if str(x or "").strip()]
+        conf = round(max(0.01, min(0.99, float(confidence))), 3)
+        now_iso = utc_now().isoformat()
+        hid = str(hypothesis_id or "").strip() or new_id()
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO hypotheses (
+                    id, workspace_id, statement, status, supporting_json, contradicting_json, gaps_json, confidence, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    statement = excluded.statement,
+                    status = excluded.status,
+                    supporting_json = excluded.supporting_json,
+                    contradicting_json = excluded.contradicting_json,
+                    gaps_json = excluded.gaps_json,
+                    confidence = excluded.confidence,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    hid,
+                    workspace_id,
+                    clean_stmt,
+                    clean_status,
+                    json.dumps(sup, ensure_ascii=False),
+                    json.dumps(con, ensure_ascii=False),
+                    json.dumps(gp, ensure_ascii=False),
+                    conf,
+                    now_iso,
+                ),
+            )
+
+        res = {
+            "id": hid,
+            "workspace_id": workspace_id,
+            "statement": clean_stmt,
+            "status": clean_status,
+            "supporting": sup,
+            "contradicting": con,
+            "gaps": gp,
+            "confidence": conf,
+            "updated_at": now_iso,
+        }
+        try:
+            from app.core.live_events import live_event_hub
+
+            live_event_hub.publish("hypotheses_updated", {"hypothesis_id": hid, "status": clean_status}, workspace_id=workspace_id)
+        except Exception:
+            pass
+        return res
+
+    def delete_hypothesis(self, hypothesis_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute("SELECT workspace_id FROM hypotheses WHERE id = ?", (hypothesis_id,)).fetchone()
+            cur = conn.execute("DELETE FROM hypotheses WHERE id = ?", (hypothesis_id,))
+        if cur.rowcount > 0 and row:
+            try:
+                from app.core.live_events import live_event_hub
+
+                live_event_hub.publish("hypotheses_updated", {"deleted_id": hypothesis_id}, workspace_id=str(row["workspace_id"]))
+            except Exception:
+                pass
+        return cur.rowcount > 0

@@ -18,9 +18,11 @@ import {
   Folder,
   Globe,
   ImagePlus,
+  LayoutDashboard,
   Link2,
   Loader2,
   MapPin,
+  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -43,8 +45,10 @@ import {
   Zap,
 } from 'lucide-react'
 import { api } from './api'
+import { DupinLogo } from './components/DupinLogo'
 import { IntegrationsModal } from './components/IntegrationsModal'
 import { MapPickerModal } from './components/MapPickerModal'
+import { McpDashboard } from './components/McpDashboard'
 import { RightPanel } from './components/RightPanel'
 import { TRANSLATIONS } from './i18n'
 import { safeExternalUrl } from './utils'
@@ -55,10 +59,10 @@ import type {
   GeoPoint,
   GraphSnapshotData,
   Lang,
+  McpActivityEvent,
   PluginInfo,
   SourceItem,
   ThemeMode,
-  TimelineEvent,
   Workspace,
 } from './types'
 
@@ -221,10 +225,27 @@ const AGENT_MODELS = [
 ] as const
 
 export default function App() {
-  const [theme, setTheme] = useState<ThemeMode>(() => readStored('stalker_theme', 'dark', ['light', 'dark']))
+  const [theme, setTheme] = useState<ThemeMode>(() => readStored('dupin_theme_v2', 'light', ['light', 'dark']))
   const [lang, setLang] = useState<Lang>(() => readStored('stalker_lang', 'vi', ['vi', 'en']))
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => readStoredBool('stalker_sidebar', true))
-  const [rightOpen, setRightOpen] = useState<boolean>(() => readStoredBool('stalker_right', true))
+  const [centerView, setCenterView] = useState<'dashboard' | 'chat'>(() => {
+    try {
+      return localStorage.getItem('dupin_center_view') === 'chat' ? 'chat' : 'dashboard'
+    } catch {
+      return 'dashboard'
+    }
+  })
+  const [rightOpen, setRightOpen] = useState<boolean>(() => {
+    const initialView = (() => {
+      try {
+        return localStorage.getItem('dupin_center_view') === 'chat' ? 'chat' : 'dashboard'
+      } catch {
+        return 'dashboard'
+      }
+    })()
+    if (initialView === 'dashboard') return false
+    return readStoredBool('stalker_right', true)
+  })
   const [leftWidth, setLeftWidth] = useState<number>(() => readStoredNum('stalker_left_width', 256, 200, 460))
   const [rightWidth, setRightWidth] = useState<number>(() => readStoredNum('stalker_right_width', 368, 300, 620))
   const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null)
@@ -244,13 +265,18 @@ export default function App() {
   const [graphPopupOpen, setGraphPopupOpen] = useState(false)
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
 
+  // Live MCP telemetry
+  const [mcpEvents, setMcpEvents] = useState<McpActivityEvent[]>([])
+  const [mcpAutoSync, setMcpAutoSync] = useState(true)
+  const lastSeenMcpEventIdRef = useRef<string | null>(null)
+
   // Inline session rename & delete confirmation (desktop-app UX, zero window.prompt/confirm)
   const [renamingWsId, setRenamingWsId] = useState<string | null>(null)
   const [renamingValue, setRenamingValue] = useState('')
   const [confirmDeleteWsId, setConfirmDeleteWsId] = useState<string | null>(null)
 
   // Right panel state
-  const [rightTab, setRightTab] = useState<'dossier' | 'timeline' | 'inspector'>('dossier')
+  const [rightTab, setRightTab] = useState<'dossier' | 'inspector'>('dossier')
   const [inspectedSource, setInspectedSource] = useState<SourceItem | null>(null)
 
   // Modals & Popovers
@@ -368,7 +394,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     try {
-      localStorage.setItem('stalker_theme', theme)
+      localStorage.setItem('dupin_theme_v2', theme)
     } catch {
       // ignore
     }
@@ -396,11 +422,11 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('lang', lang)
-    const baseTitle = lang === 'vi' ? 'Dupin — Trợ lý OSINT 5 Tầng' : 'Dupin — 5-Layer OSINT Workbench'
+    const baseTitle = lang === 'vi' ? 'Dupin - Hồ sơ tra cứu' : 'Dupin - Research Workspace'
     if (anyWsRunning) {
-      document.title = lang === 'vi' ? '⏳ Đang điều tra — Dupin' : '⏳ Investigating — Dupin'
+      document.title = lang === 'vi' ? 'Đang tìm - Dupin' : 'Searching - Dupin'
     } else if (recentlyDone) {
-      document.title = lang === 'vi' ? '✓ Hoàn tất — Dupin' : '✓ Done — Dupin'
+      document.title = lang === 'vi' ? 'Xong - Dupin' : 'Done - Dupin'
     } else {
       document.title = baseTitle
     }
@@ -411,9 +437,9 @@ export default function App() {
     }
   }, [lang, anyWsRunning, recentlyDone])
 
-  // Dynamic browser tab favicon: animated rotating ring while running, green check badge when done, default Dupin logo when idle
+  // Dynamic browser tab favicon: animated Cobalt-Sky progress arc while running, green check badge when done, static Prism D SVG when idle
   useEffect(() => {
-    const setFaviconSvg = (svg: string) => {
+    const getIconLink = () => {
       let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
       if (!link) {
         link = document.createElement('link')
@@ -421,23 +447,36 @@ export default function App() {
         document.head.appendChild(link)
       }
       link.type = 'image/svg+xml'
-      link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`
+      return link
     }
+
+    const prismBase = (extra = '') =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">` +
+      `<defs>` +
+      `<linearGradient id="g" x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">` +
+      `<stop offset="0%" stop-color="#312E81"/><stop offset="48%" stop-color="#4F46E5"/><stop offset="100%" stop-color="#0EA5E9"/>` +
+      `</linearGradient>` +
+      `<radialGradient id="gl" cx="0.22" cy="0.18" r="0.68"><stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>` +
+      `</defs>` +
+      `<rect x="0" y="0" width="64" height="64" rx="16" fill="url(#g)"/>` +
+      `<rect x="0" y="0" width="64" height="64" rx="16" fill="url(#gl)"/>` +
+      `<path d="M42.5 42.5L51.5 51.5" stroke="#7DD3FC" stroke-width="5.2" stroke-linecap="round"/>` +
+      `<path d="M17.5 15.5V48.5H31.5C41.8 48.5 48.5 41.6 48.5 32C48.5 22.4 41.8 15.5 31.5 15.5H17.5Z" stroke="#FFFFFF" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M32.5 24.5L34.4 30.1L40 32L34.4 33.9L32.5 39.5L30.6 33.9L25 32L30.6 30.1Z" fill="#E0F2FE"/>` +
+      extra +
+      `</svg>`
+
+    const link = getIconLink()
 
     if (anyWsRunning) {
       let angle = 0
       const renderFrame = () => {
-        const svg =
-          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
-          `<rect width="64" height="64" rx="16" fill="#18181a"/>` +
-          `<circle cx="32" cy="32" r="26" fill="none" stroke="#333338" stroke-width="4.5"/>` +
+        const extra =
           `<g transform="rotate(${angle} 32 32)">` +
-          `<path d="M32 6 A26 26 0 0 1 58 32" fill="none" stroke="#f54e00" stroke-width="5" stroke-linecap="round"/>` +
+          `<path d="M32 3 A29 29 0 0 1 61 32" stroke="#BAE6FD" stroke-width="4" stroke-linecap="round"/>` +
           `</g>` +
-          `<text x="32" y="42" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="30" font-weight="700" fill="#ececef">D</text>` +
-          `<circle cx="52" cy="52" r="9" fill="#f59e0b" stroke="#18181a" stroke-width="2.5"/>` +
-          `</svg>`
-        setFaviconSvg(svg)
+          `<circle cx="52" cy="12" r="8" fill="#F59E0B" stroke="#FFFFFF" stroke-width="2"/>`
+        link.href = `data:image/svg+xml,${encodeURIComponent(prismBase(extra))}`
         angle = (angle + 45) % 360
       }
       renderFrame()
@@ -446,25 +485,14 @@ export default function App() {
     }
 
     if (recentlyDone) {
-      const doneSvg =
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
-        `<rect width="64" height="64" rx="16" fill="#18181a"/>` +
-        `<rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#22c55e" stroke-width="3.5"/>` +
-        `<text x="29" y="43" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="34" font-weight="700" fill="#ececef">D</text>` +
-        `<circle cx="50" cy="50" r="11" fill="#22c55e" stroke="#18181a" stroke-width="2.5"/>` +
-        `<path d="M45 50.5 L48.5 54 L55.5 46.5" fill="none" stroke="#18181a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` +
-        `</svg>`
-      setFaviconSvg(doneSvg)
+      const extra =
+        `<circle cx="51" cy="51" r="10.5" fill="#10B981" stroke="#FFFFFF" stroke-width="2.2"/>` +
+        `<path d="M46.5 51.2 L49.6 54.4 L55.8 47.8" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`
+      link.href = `data:image/svg+xml,${encodeURIComponent(prismBase(extra))}`
       return
     }
 
-    const idleSvg =
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
-      `<rect width="64" height="64" rx="16" fill="#18181a"/>` +
-      `<rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#f54e00" stroke-width="3"/>` +
-      `<text x="32" y="44" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="36" font-weight="700" fill="#ececef">D</text>` +
-      `</svg>`
-    setFaviconSvg(idleSvg)
+    link.href = '/favicon.svg?v=2'
   }, [anyWsRunning, recentlyDone])
 
   useEffect(() => {
@@ -644,6 +672,142 @@ export default function App() {
       .catch(() => undefined)
   }, [])
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('dupin_center_view', centerView)
+    } catch {
+      // ignore
+    }
+  }, [centerView])
+
+  useEffect(() => {
+    let cancelled = false
+    const syncTools = new Set([
+      'dupin_save_dossier',
+      'dupin_upsert_graph_batch',
+      'dupin_sync_chat_turn',
+      'dupin_manage_workspace',
+      'stalker_analyze_and_verify',
+      'stalker_ingest_snippet',
+      'stalker_deep_investigate',
+    ])
+
+    const pollMcp = async (initial = false) => {
+      if (cancelled) return
+      if (!initial && document.visibilityState !== 'visible') return
+      try {
+        const res = await api.getMcpActivity(activeWsId, 30)
+        if (cancelled) return
+        const evs = res.events || []
+        setMcpEvents(evs)
+        const newest = evs[0]
+        if (!newest) return
+        if (lastSeenMcpEventIdRef.current === null) {
+          lastSeenMcpEventIdRef.current = newest.id
+          return
+        }
+        if (newest.id !== lastSeenMcpEventIdRef.current) {
+          lastSeenMcpEventIdRef.current = newest.id
+          if (syncTools.has(newest.tool)) {
+            if (newest.tool === 'dupin_manage_workspace') {
+              api.listWorkspaces().then((ws) => !cancelled && setWorkspaces(ws)).catch(() => undefined)
+            }
+            const targetWs = newest.workspace_id || activeWsId
+            if (targetWs && targetWs === activeWsId) {
+              loadSessionData(targetWs).catch(() => undefined)
+            }
+            showToast(
+              lang === 'vi'
+                ? `MCP Agent vừa cập nhật: ${newest.tool}`
+                : `MCP Agent synced: ${newest.tool}`,
+            )
+          }
+        }
+      } catch {
+        // ignore transient polling failure
+      }
+    }
+
+    pollMcp(true).catch(() => undefined)
+    if (!mcpAutoSync) return () => {
+      cancelled = true
+    }
+
+    let es: EventSource | null = null
+    let fallbackTimer: number | null = null
+    let reloadDebounce: number | null = null
+
+    const triggerWorkspaceRefresh = (targetWs: string) => {
+      if (reloadDebounce) window.clearTimeout(reloadDebounce)
+      reloadDebounce = window.setTimeout(() => {
+        if (!cancelled && targetWs && targetWs === activeWsId) {
+          loadSessionData(targetWs).catch(() => undefined)
+        }
+      }, 250)
+    }
+
+    const startFallbackPoll = () => {
+      if (fallbackTimer !== null) return
+      fallbackTimer = window.setInterval(() => {
+        pollMcp(false).catch(() => undefined)
+      }, 5000)
+    }
+
+    if (typeof EventSource !== 'undefined') {
+      const sseUrl = activeWsId
+        ? `/api/events/stream?workspace_id=${encodeURIComponent(activeWsId)}`
+        : '/api/events/stream'
+      es = new EventSource(sseUrl)
+
+      es.addEventListener('mcp_tool_called', (e) => {
+        if (cancelled) return
+        try {
+          const parsed = JSON.parse((e as MessageEvent).data) as { payload?: McpActivityEvent }
+          const ev = parsed?.payload
+          if (!ev?.id) return
+          lastSeenMcpEventIdRef.current = ev.id
+          setMcpEvents((prev) => [ev, ...prev.filter((x) => x.id !== ev.id)].slice(0, 30))
+          if (syncTools.has(ev.tool)) {
+            if (ev.tool === 'dupin_manage_workspace') {
+              api.listWorkspaces().then((ws) => !cancelled && setWorkspaces(ws)).catch(() => undefined)
+            }
+            const targetWs = ev.workspace_id || activeWsId
+            if (targetWs) triggerWorkspaceRefresh(targetWs)
+            showToast(lang === 'vi' ? `MCP Agent: ${ev.tool}` : `MCP Agent: ${ev.tool}`)
+          }
+        } catch {
+          // ignore parse error
+        }
+      })
+
+      for (const dataEvt of ['dossier_updated', 'graph_updated', 'evidence_archived']) {
+        es.addEventListener(dataEvt, (e) => {
+          if (cancelled) return
+          try {
+            const parsed = JSON.parse((e as MessageEvent).data) as { workspace_id?: string }
+            const targetWs = parsed?.workspace_id || activeWsId
+            if (targetWs) triggerWorkspaceRefresh(targetWs)
+          } catch {
+            if (activeWsId) triggerWorkspaceRefresh(activeWsId)
+          }
+        })
+      }
+
+      es.onerror = () => {
+        startFallbackPoll()
+      }
+    } else {
+      startFallbackPoll()
+    }
+
+    return () => {
+      cancelled = true
+      if (reloadDebounce) window.clearTimeout(reloadDebounce)
+      if (fallbackTimer !== null) window.clearInterval(fallbackTimer)
+      if (es) es.close()
+    }
+  }, [activeWsId, mcpAutoSync, lang])
+
   const pinnedSessionsCount = useMemo(
     () => workspaces.filter((w) => Boolean(w.pinned)).length,
     [workspaces],
@@ -690,10 +854,6 @@ export default function App() {
     }
     return null
   }, [messages])
-
-  const timelineEvents = useMemo<TimelineEvent[]>(() => {
-    return latestAssistantPayload?.timeline_events || []
-  }, [latestAssistantPayload])
 
   const currentTargetTerms = useMemo<string[]>(() => {
     const p = latestAssistantPayload?.parsed_clues
@@ -812,7 +972,7 @@ export default function App() {
     try {
       const saved = await api.addDossier(activeWsId, {
         field_key: lang === 'vi' ? 'Nguồn đã xác nhận' : 'Verified Source',
-        field_value: `${src.title || src.url} — ${(src.snippet || '').slice(0, 140)}`,
+        field_value: `${src.title || src.url}: ${(src.snippet || '').slice(0, 140)}`,
         source_url: src.url,
       })
       const norm = normalizeUrl(src.url)
@@ -858,8 +1018,8 @@ export default function App() {
         setRejectedUrlSet((prev) => new Set(prev).add(norm))
         showToast(
           lang === 'vi'
-            ? 'Đã đánh dấu không đúng — các lượt tìm sau sẽ vĩnh viễn bỏ qua nguồn này'
-            : 'Marked irrelevant — future searches will permanently skip this source',
+            ? 'Đã đánh dấu sai, các lượt tìm sau sẽ bỏ qua nguồn này'
+            : 'Marked irrelevant, future searches will skip this source',
         )
       }
     } catch (err) {
@@ -1116,7 +1276,6 @@ export default function App() {
   }
 
   const activeWs = workspaces.find((w) => w.id === activeWsId)
-  const searxPlugin = plugins.find((p) => p.id === 'parallel_metasearch')
   const activeModelMeta =
     AGENT_MODELS.find((m) => m.id === model) || AGENT_MODELS[0]
 
@@ -1160,20 +1319,10 @@ export default function App() {
           </div>
         )}
         <div className="flex h-full flex-col px-3 py-3" style={{ width: `${leftWidth}px` }}>
-          {/* Top Antigravity IDE Toolbar Row: Brand Mark, Sidebar Toggle, Back, Forward, Quick Search, Theme */}
-          <div className="flex items-center justify-between gap-1 px-1 pb-3">
+          {/* Top Studio Brand Row: Exclusive Deductive Nexus D Mark, Wordmark, Sidebar Toggle, Back, Forward, Quick Search, Theme */}
+          <div className="flex items-center justify-between gap-1 px-0.5 pb-3">
             <div className="flex items-center gap-1">
-              <div
-                className="grid h-6 w-6 shrink-0 place-items-center font-mono text-[11px] font-semibold"
-                style={{
-                  background: 'var(--color-primary)',
-                  color: 'var(--color-on-primary)',
-                  borderRadius: 'var(--radius-sm)',
-                }}
-                title="Dupin — 5-Layer OSINT Agent"
-              >
-                D
-              </div>
+              <DupinLogo size={26} showWordmark className="mr-1" />
               <button
                 onClick={() => setSidebarOpen(false)}
                 className="agy-menu-item grid h-7 w-7 place-items-center"
@@ -1226,13 +1375,7 @@ export default function App() {
           <div className="space-y-2 pb-3">
             <button
               onClick={handleCreateSession}
-              className="agy-menu-item flex h-9 w-full items-center gap-2 border px-3 text-[13px] font-medium"
-              style={{
-                background: 'var(--color-surface-card)',
-                borderColor: 'var(--color-hairline-strong)',
-                borderRadius: 'var(--radius-md)',
-                color: 'var(--color-ink)',
-              }}
+              className="btn-primary flex h-9 w-full items-center justify-center gap-2 px-3 text-[13px] font-medium"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{t.newSession}</span>
@@ -1330,9 +1473,11 @@ export default function App() {
                       if (isRenaming) return
                       selectWorkspaceWithHistory(ws.id)
                     }}
-                    className="agy-nav-row group flex flex-col gap-1 px-2.5 py-2 text-[13px] font-medium"
+                    className="agy-nav-row group flex flex-col gap-1 border px-2.5 py-2 text-[13px] font-medium"
                     style={{
-                      background: active ? 'var(--color-surface-strong)' : 'transparent',
+                      background: active ? 'var(--color-surface-card)' : 'transparent',
+                      borderColor: active ? 'var(--color-hairline)' : 'transparent',
+                      boxShadow: active ? 'var(--shadow-card)' : undefined,
                       color: active ? 'var(--color-ink)' : 'var(--color-body)',
                       borderRadius: 'var(--radius-md)',
                       cursor: isRenaming ? 'default' : 'pointer',
@@ -1376,16 +1521,22 @@ export default function App() {
                         </div>
                       ) : (
                         <>
-                          <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="flex min-w-0 items-center gap-2">
+                            {active && (
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                style={{ background: 'var(--color-primary)' }}
+                              />
+                            )}
                             {isPinned ? (
                               <Pin
                                 className="h-3 w-3 shrink-0"
-                                style={{ color: 'var(--color-ink)' }}
+                                style={{ color: active ? 'var(--color-primary)' : 'var(--color-ink)' }}
                               />
                             ) : (
                               <Folder
                                 className="h-3.5 w-3.5 shrink-0"
-                                style={{ color: 'var(--color-muted)' }}
+                                style={{ color: active ? 'var(--color-primary)' : 'var(--color-muted)' }}
                               />
                             )}
                             <span className="truncate">{ws.name}</span>
@@ -1503,39 +1654,38 @@ export default function App() {
             )}
           </div>
 
-          {/* Antigravity Settings Footer */}
+          {/* Settings Footer */}
           <div
-            className="space-y-1.5 border-t pt-2.5 text-[12px]"
+            className="border-t pt-2 text-[12px]"
             style={{ borderColor: 'var(--color-hairline)', color: 'var(--color-muted)' }}
           >
             <button
               onClick={() => setHubOpen(true)}
               className="agy-nav-row flex h-8 w-full items-center justify-between gap-2 px-2 text-[13px]"
               style={{ color: 'var(--color-body)', borderRadius: 'var(--radius-sm)' }}
+              title={lang === 'vi' ? 'Mở cài đặt kết nối, API key và hệ thống' : 'Open connection, API key, and system settings'}
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Settings className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-muted)' }} />
-                <span className="truncate">{lang === 'vi' ? 'Cài đặt (Settings)' : 'Settings'}</span>
+                <span className="truncate">{lang === 'vi' ? 'Cài đặt' : 'Settings'}</span>
               </span>
-              <span className="shrink-0 font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
-                {searxPlugin?.health.detail.includes('SearXNG') ? 'SearXNG' : 'ddgs'}
-              </span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-muted-soft)' }} />
             </button>
           </div>
         </div>
       </aside>
 
-      {/* Main Center Stage (Regions 2 & 3: Chat Frame + Pipeline Timeline) */}
+      {/* Main Center Stage (Regions 2 & 3: Studio Workspace + Frosted Header) */}
       <main
-        className="relative flex min-w-0 flex-1 flex-col border-l"
-        style={{ background: 'var(--color-canvas)', borderColor: 'var(--color-hairline)' }}
+        className="canvas-backdrop relative flex min-w-0 flex-1 flex-col border-l"
+        style={{ borderColor: 'var(--color-hairline)' }}
       >
-        {/* Top Bar (Antigravity Breadcrumb Header: Dupin / <Workspace Name>) */}
+        {/* Top Bar (Frosted Glass Studio Header: Dupin / <Workspace Name>) */}
         <header
-          className="app-chrome flex h-12 shrink-0 items-center justify-between border-b px-4"
-          style={{ borderColor: 'var(--color-hairline)', background: 'var(--color-canvas)' }}
+          className="app-chrome header-glass flex h-13 shrink-0 items-center justify-between border-b px-4 sm:px-5"
+          style={{ borderColor: 'var(--color-hairline)' }}
         >
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             {!sidebarOpen && (
               <button
                 onClick={() => setSidebarOpen(true)}
@@ -1547,20 +1697,20 @@ export default function App() {
               </button>
             )}
             <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
-              <span className="font-medium" style={{ color: 'var(--color-muted)' }}>
+              <span className="shrink-0 font-medium" style={{ color: 'var(--color-muted)' }}>
                 Dupin
               </span>
-              <span style={{ color: 'var(--color-muted-soft)' }}>/</span>
+              <span className="shrink-0" style={{ color: 'var(--color-muted-soft)' }}>/</span>
               <h1 className="truncate font-medium" style={{ color: 'var(--color-ink)' }}>
                 {activeWs?.name || 'Investigation'}
               </h1>
               {activeWsId && runningByWs[activeWsId] && (
                 <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px]"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] whitespace-nowrap"
                   style={{
                     background: 'var(--color-surface-card)',
-                    borderColor: 'var(--color-accent)',
-                    color: 'var(--color-accent)',
+                    borderColor: 'var(--color-primary)',
+                    color: 'var(--color-primary)',
                   }}
                 >
                   <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -1571,7 +1721,7 @@ export default function App() {
             {activeWs && (
               <button
                 onClick={() => handleTogglePinSession(activeWs)}
-                className="agy-menu-item inline-flex h-6 items-center gap-1 border px-1.5 text-[11px]"
+                className="agy-menu-item inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap border px-1.5 text-[11px]"
                 style={{
                   background: activeWs.pinned ? 'var(--color-surface-strong)' : 'var(--color-surface-card)',
                   borderColor: 'var(--color-hairline)',
@@ -1581,15 +1731,15 @@ export default function App() {
                 title={
                   activeWs.pinned
                     ? lang === 'vi'
-                      ? 'Đã ghim phiên điều tra — bấm để bỏ ghim'
-                      : 'Session pinned — click to unpin'
+                      ? 'Đã ghim lên đầu, bấm để bỏ ghim'
+                      : 'Pinned to top, click to unpin'
                     : lang === 'vi'
-                      ? 'Ghim phiên điều tra này lên đầu'
+                      ? 'Ghim hồ sơ này lên đầu'
                       : 'Pin this session to top'
                 }
               >
                 <Pin className="h-2.5 w-2.5" />
-                <span className="hidden sm:inline">
+                <span className="hidden xl:inline">
                   {activeWs.pinned
                     ? lang === 'vi'
                       ? 'Đã ghim'
@@ -1611,7 +1761,7 @@ export default function App() {
                   }
                   setGraphPopupOpen(true)
                 }}
-                className="agy-menu-item hidden h-6 items-center gap-1 border px-2 font-mono text-[11px] sm:inline-flex"
+                className="agy-menu-item hidden h-6 shrink-0 items-center gap-1 whitespace-nowrap border px-2 font-mono text-[11px] xl:inline-flex"
                 style={{
                   background: 'var(--color-surface-card)',
                   borderColor: 'var(--color-hairline)',
@@ -1634,10 +1784,50 @@ export default function App() {
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
+            {/* MCP-First Center View Switcher (Dashboard vs Chat & Logs) */}
+            <div
+              className="inline-flex h-7 shrink-0 items-center border p-0.5"
+              style={{
+                background: 'var(--color-canvas-soft)',
+                borderColor: 'var(--color-hairline)',
+                borderRadius: 'var(--radius-md)',
+              }}
+            >
+              <button
+                onClick={() => {
+                  setCenterView('dashboard')
+                  setRightOpen(false)
+                }}
+                className="inline-flex h-5.5 items-center gap-1 whitespace-nowrap px-2 text-[11px] font-medium transition-colors"
+                style={{
+                  background: centerView === 'dashboard' ? 'var(--color-surface-card)' : 'transparent',
+                  color: centerView === 'dashboard' ? 'var(--color-ink)' : 'var(--color-muted)',
+                  borderRadius: 'var(--radius-sm)',
+                }}
+              >
+                <LayoutDashboard className="h-3 w-3" />
+                <span>Dashboard</span>
+              </button>
+              <button
+                onClick={() => {
+                  setCenterView('chat')
+                  setRightOpen(true)
+                }}
+                className="inline-flex h-5.5 items-center gap-1 whitespace-nowrap px-2 text-[11px] font-medium transition-colors"
+                style={{
+                  background: centerView === 'chat' ? 'var(--color-surface-card)' : 'transparent',
+                  color: centerView === 'chat' ? 'var(--color-ink)' : 'var(--color-muted)',
+                  borderRadius: 'var(--radius-sm)',
+                }}
+              >
+                <MessageSquare className="h-3 w-3" />
+                <span className="hidden sm:inline">{lang === 'vi' ? 'Chat & Nhật ký' : 'Chat & Logs'}</span>
+              </button>
+            </div>
             <button
               onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
-              className="btn-secondary inline-flex h-7 items-center gap-1 px-2 font-mono text-[11px]"
+              className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap px-2 font-mono text-[11px]"
               title={t.switchLangTooltip}
             >
               <Globe className="h-3 w-3" style={{ color: 'var(--color-muted)' }} />
@@ -1645,14 +1835,14 @@ export default function App() {
             </button>
             <button
               onClick={() => setHubOpen(true)}
-              className="btn-secondary inline-flex h-7 items-center gap-1 px-2.5 text-[12px]"
+              className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap px-2.5 text-[12px]"
             >
               <Plug className="h-3 w-3" style={{ color: 'var(--color-muted)' }} />
-              <span className="hidden md:inline">{t.integrationsBtn}</span>
+              <span className="hidden lg:inline">{t.integrationsBtn}</span>
             </button>
             <button
               onClick={() => setRightOpen((o) => !o)}
-              className="inline-flex h-7 items-center gap-1.5 border px-2.5 text-[12px] font-medium transition-colors"
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap border px-2.5 text-[12px] font-medium transition-colors"
               style={{
                 background: rightOpen ? 'var(--color-surface-strong)' : 'var(--color-surface-card)',
                 borderColor: 'var(--color-hairline-strong)',
@@ -1666,8 +1856,40 @@ export default function App() {
           </div>
         </header>
 
-        {/* Scrollable Chat Stream (max-w-[760px] editorial column) */}
-        <div className="flex-1 overflow-y-auto px-6 py-8">
+        {centerView === 'dashboard' ? (
+          <McpDashboard
+            lang={lang}
+            workspace={activeWs ?? null}
+            dossierItems={dossierItems}
+            graphSnapshot={graphSnapshot}
+            messages={messages}
+            mcpEvents={mcpEvents}
+            autoSync={mcpAutoSync}
+            onToggleAutoSync={() => setMcpAutoSync((v) => !v)}
+            onRefreshNow={async () => {
+              if (!activeWsId) return
+              await loadSessionData(activeWsId)
+              const act = await api.getMcpActivity(activeWsId, 30).catch(() => null)
+              if (act?.events) setMcpEvents(act.events)
+            }}
+            onOpenGraphModal={async () => {
+              if (activeWsId) {
+                api
+                  .getGraphSnapshot(activeWsId)
+                  .then((g) => setGraphSnapshot(g))
+                  .catch(() => undefined)
+              }
+              setGraphPopupOpen(true)
+            }}
+            onOpenIntegrations={() => setHubOpen(true)}
+            onSwitchToChat={() => setCenterView('chat')}
+            onSelectWorkspace={(targetWsId) => selectWorkspaceWithHistory(targetWsId)}
+            onShowToast={showToast}
+          />
+        ) : (
+          <>
+            {/* Scrollable Chat Stream (max-w-[760px] editorial column) */}
+            <div className="flex-1 overflow-y-auto px-6 py-8">
           <div className="mx-auto flex w-full max-w-[760px] flex-col gap-8">
             {messages.length === 0 && !sending && (
               <div className="py-10">
@@ -1690,33 +1912,6 @@ export default function App() {
                   </code>
                   {t.heroLeadAfterCode}
                 </p>
-                <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {t.quickPrompts.map(([title, sample]) => (
-                    <button
-                      key={title}
-                      onClick={() => {
-                        setPrompt(sample)
-                        composerRef.current?.focus()
-                      }}
-                      className="border p-4 text-left transition-colors"
-                      style={{
-                        background: 'var(--color-surface-card)',
-                        borderColor: 'var(--color-hairline)',
-                        borderRadius: 'var(--radius-lg)',
-                      }}
-                    >
-                      <div className="text-[14px] font-medium" style={{ color: 'var(--color-ink)' }}>
-                        {title}
-                      </div>
-                      <div
-                        className="mt-1.5 line-clamp-2 font-mono text-[13px] leading-[1.5]"
-                        style={{ color: 'var(--color-muted)' }}
-                      >
-                        {sample}
-                      </div>
-                    </button>
-                  ))}
-                </div>
               </div>
             )}
 
@@ -2009,7 +2204,7 @@ export default function App() {
                                   </span>
                                   {node.conflict_reason && (
                                     <span className="text-[11px]" style={{ color: 'var(--color-semantic-error)' }}>
-                                      — {node.conflict_reason}
+                                      · {node.conflict_reason}
                                     </span>
                                   )}
                                 </div>
@@ -2296,11 +2491,11 @@ export default function App() {
                                   title={
                                     isRejected
                                       ? lang === 'vi'
-                                        ? 'Đã đánh dấu không đúng — bấm để hoàn tác'
-                                        : 'Marked irrelevant — click to undo'
+                                        ? 'Đã đánh dấu sai, bấm để hoàn tác'
+                                        : 'Marked irrelevant, click to undo'
                                       : lang === 'vi'
-                                        ? 'Đánh dấu không đúng / Không hữu ích (lượt sau sẽ không bao giờ hiện lại)'
-                                        : 'Mark irrelevant / Not useful (permanently excluded from future turns)'
+                                        ? 'Đánh dấu sai để các lượt sau bỏ qua nguồn này'
+                                        : 'Mark irrelevant to skip in future searches'
                                   }
                                 >
                                   <ThumbsDown className="h-3.5 w-3.5" />
@@ -2455,21 +2650,6 @@ export default function App() {
             <div ref={chatEndRef} />
           </div>
         </div>
-
-        {/* Hairline Toast (NO drop shadow) */}
-        {toastMsg && (
-          <div
-            className="pointer-events-none absolute right-6 bottom-32 z-40 border px-3.5 py-2 text-[13px] font-medium"
-            style={{
-              background: 'var(--color-surface-card)',
-              borderColor: 'var(--color-hairline-strong)',
-              borderRadius: 'var(--radius-md)',
-              color: 'var(--color-ink)',
-            }}
-          >
-            {toastMsg}
-          </div>
-        )}
 
         {/* Composer (white card, 1px hairline, Cursor Orange ONLY on primary Send CTA) */}
         <div className="shrink-0 px-6 pb-4 pt-2" style={{ background: 'var(--color-canvas)' }}>
@@ -3008,12 +3188,12 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-1.5 text-[13px] font-medium" style={{ color: 'var(--color-ink)' }}>
                             <Sparkles className="h-3.5 w-3.5" />
-                            <span>Deep ReAct (5-Layer)</span>
+                            <span>{lang === 'vi' ? 'Tra cứu sâu' : 'Deep Search'}</span>
                           </div>
                           <div className="mt-0.5 text-[11px]" style={{ color: 'var(--color-muted)' }}>
                             {lang === 'vi'
-                              ? 'Quét 2 vòng + Đọc sâu PDF/Studocu/Scribd + Cây MCTS'
-                              : '2-round pivot + Deep PDF/Studocu/Scribd + MCTS tree'}
+                              ? 'Tìm 2 vòng kèm đọc chi tiết PDF và tài liệu đính kèm'
+                              : '2-round search with deep PDF and document parsing'}
                           </div>
                         </div>
                         {deepMode && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-ink)' }} />}
@@ -3034,12 +3214,12 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-1.5 text-[13px] font-medium" style={{ color: 'var(--color-ink)' }}>
                             <Zap className="h-3.5 w-3.5" />
-                            <span>Turbo (Fast Recon)</span>
+                            <span>{lang === 'vi' ? 'Tra cứu nhanh' : 'Quick Search'}</span>
                           </div>
                           <div className="mt-0.5 text-[11px]" style={{ color: 'var(--color-muted)' }}>
                             {lang === 'vi'
-                              ? 'Tìm nhanh 1 vòng tốc độ cao'
-                              : 'Single-round high-speed reconnaissance'}
+                              ? 'Tìm nhanh 1 vòng'
+                              : 'Single-round fast search'}
                           </div>
                         </div>
                         {!deepMode && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-ink)' }} />}
@@ -3097,6 +3277,23 @@ export default function App() {
             {t.shortcutsHint}
           </div>
         </div>
+          </>
+        )}
+
+        {/* Shared Hairline Toast (works in both Dashboard & Chat views) */}
+        {toastMsg && (
+          <div
+            className="pointer-events-none absolute right-6 bottom-8 z-40 border px-3.5 py-2 text-[13px] font-medium"
+            style={{
+              background: 'var(--color-surface-card)',
+              borderColor: 'var(--color-hairline-strong)',
+              borderRadius: 'var(--radius-md)',
+              color: 'var(--color-ink)',
+            }}
+          >
+            {toastMsg}
+          </div>
+        )}
       </main>
 
       {/* Right Panel: Verified Dossier + Timeline + Evidence Inspector */}
@@ -3110,9 +3307,9 @@ export default function App() {
           e.preventDefault()
           setResizingSide('right')
         }}
+        onClose={() => setRightOpen(false)}
         workspaceId={activeWsId}
         dossierItems={dossierItems}
-        timelineEvents={timelineEvents}
         inspectedSource={inspectedSource}
         targetTerms={currentTargetTerms}
         activeTab={rightTab}
@@ -3156,8 +3353,8 @@ export default function App() {
                 }}
                 placeholder={
                   lang === 'vi'
-                    ? 'Tìm nhanh phiên điều tra, kịch bản, hoặc lệnh (Ctrl+P)...'
-                    : 'Search investigations, playbooks, or actions (Ctrl+P)...'
+                    ? 'Tìm nhanh phiên điều tra hoặc lệnh (Ctrl+P)...'
+                    : 'Search investigations or actions (Ctrl+P)...'
                 }
                 className="flex-1 bg-transparent text-[14px] outline-none"
                 style={{ color: 'var(--color-ink)' }}
@@ -3268,13 +3465,13 @@ export default function App() {
               <div>
                 <h2 className="text-[15px] font-semibold" style={{ color: 'var(--color-ink)' }}>
                   {lang === 'vi'
-                    ? `Đồ thị Tri thức 8 Chiều — ${graphSnapshot?.nodes.length || 0} Thực thể · ${graphSnapshot?.edges.length || 0} Liên kết`
-                    : `8D Knowledge Graph — ${graphSnapshot?.nodes.length || 0} Entities · ${graphSnapshot?.edges.length || 0} Links`}
+                    ? `Mạng liên kết: ${graphSnapshot?.nodes.length || 0} thực thể · ${graphSnapshot?.edges.length || 0} liên kết`
+                    : `Entity network: ${graphSnapshot?.nodes.length || 0} entities · ${graphSnapshot?.edges.length || 0} links`}
                 </h2>
                 <p className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                   {lang === 'vi'
-                    ? 'Danh sách toàn bộ các thực thể và mối liên hệ đã trích xuất, gộp khử trùng lặp trong phiên điều tra này.'
-                    : 'All deduplicated entities and relationships extracted in this investigation session.'}
+                    ? 'Toàn bộ thực thể và mối liên hệ đã đối chiếu trong hồ sơ này.'
+                    : 'All deduplicated entities and relationships recorded in this case.'}
                 </p>
               </div>
               <button

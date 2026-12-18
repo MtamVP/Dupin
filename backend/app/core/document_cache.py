@@ -180,8 +180,32 @@ class DocumentCache:
 
                 CREATE INDEX IF NOT EXISTS idx_doc_url_content_sha
                     ON document_url_cache(content_sha256);
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS content_parse_fts USING fts5(
+                    content_sha256 UNINDEXED,
+                    doc_type UNINDEXED,
+                    header_hint,
+                    extracted_text
+                );
                 """
             )
+            # One-time backfill for historical cached documents missing from FTS5 index
+            missing = conn.execute(
+                """
+                SELECT content_sha256, doc_type, extracted_text, metadata_json
+                FROM content_parse_cache
+                WHERE content_sha256 NOT IN (SELECT content_sha256 FROM content_parse_fts)
+                """
+            ).fetchall()
+            for row in missing:
+                try:
+                    hint = str(json.loads(row["metadata_json"] or "{}").get("header_hint") or "")
+                except Exception:
+                    hint = ""
+                conn.execute(
+                    "INSERT INTO content_parse_fts (content_sha256, doc_type, header_hint, extracted_text) VALUES (?, ?, ?, ?)",
+                    (row["content_sha256"], row["doc_type"], hint, row["extracted_text"]),
+                )
 
     def get_by_url(self, url: str, *, allow_stale: bool = False) -> Optional[dict[str, Any]]:
         """Look up parsed document by canonical URL hash BEFORE making any network request."""
@@ -297,6 +321,11 @@ class DocumentCache:
                     json.dumps(meta_obj, ensure_ascii=False),
                     now,
                 ),
+            )
+            conn.execute("DELETE FROM content_parse_fts WHERE content_sha256 = ?", (content_sha256,))
+            conn.execute(
+                "INSERT INTO content_parse_fts (content_sha256, doc_type, header_hint, extracted_text) VALUES (?, ?, ?, ?)",
+                (content_sha256, doc_type, str(meta_obj.get("header_hint") or ""), clean_text),
             )
             conn.execute(
                 """
@@ -434,10 +463,129 @@ class DocumentCache:
                 deleted_contents = conn.execute(
                     "DELETE FROM content_parse_cache WHERE doc_type = ?", (doc_type,)
                 ).rowcount
+                conn.execute("DELETE FROM content_parse_fts WHERE doc_type = ?", (doc_type,))
             else:
                 deleted_urls = conn.execute("DELETE FROM document_url_cache").rowcount
                 deleted_contents = conn.execute("DELETE FROM content_parse_cache").rowcount
+                conn.execute("DELETE FROM content_parse_fts")
         return {
             "deleted_urls": int(deleted_urls or 0),
             "deleted_contents": int(deleted_contents or 0),
         }
+
+    def search_hybrid(
+        self,
+        query: str,
+        *,
+        limit: int = 12,
+        exact_word: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Hybrid search (FTS5 bm25 + accent-normalized scan) across all cached PDF/XLSX/OCR documents."""
+        import re as _re
+        from app.connectors.document_reader import extract_matching_excerpts_from_text
+
+        clean_q = (query or "").strip()
+        if len(clean_q) < 2:
+            return []
+        safe_lim = max(1, min(int(limit or 12), 40))
+
+        raw_words = [w for w in _re.split(r"[^\wÀ-Ỹà-ỹ]+", clean_q) if len(w) >= 2]
+        if not raw_words:
+            raw_words = [clean_q]
+        norm_words = [normalize_text(w) for w in raw_words if normalize_text(w)]
+        fts_tokens = [w.replace('"', "") for w in raw_words[:8] if w.replace('"', "")]
+        fts_expr = " OR ".join(f'"{t}"' for t in fts_tokens)
+
+        candidates: dict[str, dict[str, Any]] = {}
+        with self._connect() as conn:
+            if fts_expr:
+                try:
+                    fts_rows = conn.execute(
+                        """
+                        SELECT f.content_sha256, f.doc_type, f.header_hint, c.extracted_text,
+                               bm25(content_parse_fts) AS rank_score,
+                               (SELECT u.url FROM document_url_cache u WHERE u.content_sha256 = f.content_sha256 ORDER BY u.created_at DESC LIMIT 1) AS source_url
+                        FROM content_parse_fts f
+                        JOIN content_parse_cache c ON f.content_sha256 = c.content_sha256
+                        WHERE content_parse_fts MATCH ?
+                        ORDER BY rank_score ASC
+                        LIMIT ?
+                        """,
+                        (fts_expr, safe_lim * 2),
+                    ).fetchall()
+                    for r in fts_rows:
+                        csha = str(r["content_sha256"])
+                        candidates[csha] = {
+                            "content_sha256": csha,
+                            "doc_type": r["doc_type"],
+                            "header_hint": r["header_hint"] or "",
+                            "extracted_text": r["extracted_text"],
+                            "source_url": r["source_url"] or "",
+                            "bm25": round(abs(float(r["rank_score"] or 0.0)), 4),
+                        }
+                except sqlite3.OperationalError:
+                    pass
+
+            # Accent-insensitive supplement so unaccented Vietnamese queries still hit accented OCR text
+            if len(candidates) < safe_lim and norm_words:
+                all_rows = conn.execute(
+                    """
+                    SELECT c.content_sha256, c.doc_type, c.extracted_text, c.metadata_json,
+                           (SELECT u.url FROM document_url_cache u WHERE u.content_sha256 = c.content_sha256 ORDER BY u.created_at DESC LIMIT 1) AS source_url
+                    FROM content_parse_cache c
+                    ORDER BY c.created_at DESC
+                    LIMIT 250
+                    """
+                ).fetchall()
+                for r in all_rows:
+                    csha = str(r["content_sha256"])
+                    if csha in candidates:
+                        continue
+                    txt = str(r["extracted_text"] or "")
+                    norm_txt = normalize_text(txt[:250_000])
+                    if all(nw in norm_txt for nw in norm_words) or (len(norm_words) > 1 and any(nw in norm_txt for nw in norm_words)):
+                        try:
+                            hint = str(json.loads(r["metadata_json"] or "{}").get("header_hint") or "")
+                        except Exception:
+                            hint = ""
+                        candidates[csha] = {
+                            "content_sha256": csha,
+                            "doc_type": r["doc_type"],
+                            "header_hint": hint,
+                            "extracted_text": txt,
+                            "source_url": r["source_url"] or "",
+                            "bm25": 0.5,
+                        }
+
+        search_terms = [clean_q] + [w for w in raw_words if w.lower() != clean_q.lower()]
+        hits: list[dict[str, Any]] = []
+        for item in candidates.values():
+            excerpts = extract_matching_excerpts_from_text(
+                item["extracted_text"],
+                search_terms,
+                max_excerpts=3,
+                exact_word=exact_word,
+            )
+            if not excerpts:
+                continue
+            top = excerpts[0]
+            norm_line = normalize_text(top["line"])
+            term_coverage = sum(1 for nw in norm_words if nw in norm_line)
+            score = round(term_coverage * 2.0 + len(excerpts) * 0.5 + min(3.0, item["bm25"] * 0.15), 3)
+            hits.append(
+                {
+                    "content_sha256": item["content_sha256"],
+                    "sha256_short": item["content_sha256"][:12],
+                    "doc_type": item["doc_type"],
+                    "source_url": item["source_url"],
+                    "header_hint": item["header_hint"],
+                    "score": score,
+                    "matched_terms": top["matched_terms"],
+                    "page": top.get("page", 1),
+                    "excerpt": top["line"],
+                    "context": top["context"],
+                    "match_count_in_doc": len(excerpts),
+                }
+            )
+        hits.sort(key=lambda h: float(h["score"]), reverse=True)
+        return hits[:safe_lim]

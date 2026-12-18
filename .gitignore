@@ -9,6 +9,10 @@ backend/data/*
 # Frontend
 frontend/node_modules/
 frontend/dist/
+*.tsbuildinfo
+
+# Personal case exports
+exports/
 
 # Desktop (Tauri v2 Rust build artifacts)
 desktop/src-tauri/target/

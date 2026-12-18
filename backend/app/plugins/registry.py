@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import importlib.util
 from pathlib import Path
-from typing import Any
+import sqlite3
+from typing import Any, Optional
 
 from app.connectors.domain_email_recon import (
     inspect_public_email_crypto_identity,
     run_full_passive_domain_recon,
 )
 from app.connectors.external_tools_bridge import detect_installed_osint_clis
-from app.connectors.global_intel import is_custom_org_domain
+from app.connectors.global_intel import is_custom_org_domain, search_github_by_name, search_openalex_authors
 from app.connectors.phone_recon import analyze_phone_number
 from app.connectors.username_recon import PUBLIC_SITE_MANIFEST, scan_username_profiles
 from app.connectors.web_search import test_searxng_connection
 from app.core.key_pool import IntegrationStore
+from app.core.live_events import live_event_hub
 from app.plugins.base import ConnectorPlugin, OSINTEvent, PluginExecutionResult, PluginManifest
 from app.plugins.event_bus import EventDrivenPluginBus
 
@@ -61,7 +64,7 @@ class DeepDocumentReaderPlugin(ConnectorPlugin):
     )
 
     async def health(self, context: dict[str, Any]) -> dict[str, Any]:
-        return {"ready": True, "detail": "pypdf + openpyxl ready (12 MB safety cap)"}
+        return {"ready": True, "detail": "pypdf + openpyxl ready (25 MB safety cap)"}
 
 
 class UsernameMultiPlatformPlugin(ConnectorPlugin):
@@ -343,6 +346,64 @@ class ExternalOsintCliBridgePlugin(ConnectorPlugin):
         return {"ready": True, "detail": detail, "clis": clis}
 
 
+class VnEnterpriseRegistryPlugin(ConnectorPlugin):
+    manifest = PluginManifest(
+        id="vn_enterprise_registry",
+        name="VN Enterprise & Tax ID (MST) Registry",
+        version="1.0.0",
+        category="enrichment",
+        description="Parses structured public VN company records (MST, legal representative, registered address, operating status) from masothue/hosocongty.",
+        local_only=False,
+        capabilities=["vn_mst_lookup", "legal_rep_graph", "suggested_entities"],
+        consumes=["NAME_FOUND"],
+        produces=["URL_FOUND"],
+    )
+
+    async def health(self, context: dict[str, Any]) -> dict[str, Any]:
+        return {"ready": True, "detail": "masothue.com / hosocongty.vn public parser ready"}
+
+    async def handle_event(self, event: OSINTEvent, context: dict[str, Any]) -> PluginExecutionResult:
+        if event.event_type != "NAME_FOUND":
+            return PluginExecutionResult(plugin_id=self.manifest.id)
+        from app.connectors.vn_structured_intel import lookup_vn_enterprise_public
+
+        res = await lookup_vn_enterprise_public(event.value, db_path=context.get("db_path"))
+        ent = res.get("enterprise") or {}
+        sources = res.get("search_hits") or []
+        note = f"MST {ent.get('tax_id', '?')} · {ent.get('company_name', event.value)} · ĐDPL: {ent.get('legal_rep', '?')}"
+        return PluginExecutionResult(plugin_id=self.manifest.id, sources=sources, notes=[note])
+
+
+class VnProcurementIntelPlugin(ConnectorPlugin):
+    manifest = PluginManifest(
+        id="vn_procurement_intel",
+        name="VN Public Procurement & Tender Parser",
+        version="1.0.0",
+        category="document",
+        description="Extracts structured bidding decisions (QĐ KQTT, year, lot values) from dauthau.asia, dav.gov.vn, and provincial DoH portals.",
+        local_only=False,
+        capabilities=["kqtt_extraction", "exact_word_tender_filter", "year_breakdown"],
+    )
+
+    async def health(self, context: dict[str, Any]) -> dict[str, Any]:
+        return {"ready": True, "detail": "dav.gov.vn + dauthau.asia + soyte tender parser ready"}
+
+
+class AcademicCoauthorGraphPlugin(ConnectorPlugin):
+    manifest = PluginManifest(
+        id="academic_coauthor_graph",
+        name="Academic Co-Author & Affiliation Timeline Graph",
+        version="1.0.0",
+        category="enrichment",
+        description="Builds OpenAlex + ORCID co-author collaboration networks, h-index metrics, and year-by-year institutional affiliation timelines.",
+        local_only=False,
+        capabilities=["openalex_coauthors", "orcid_works", "affiliation_timeline"],
+    )
+
+    async def health(self, context: dict[str, Any]) -> dict[str, Any]:
+        return {"ready": True, "detail": "api.openalex.org/works co-author graph ready"}
+
+
 class PluginRegistry:
     """Discovers built-in and community plugins dropped into `plugins/*.py`."""
 
@@ -360,6 +421,9 @@ class PluginRegistry:
             OpenAlexGlobalPlugin(),
             DomainInfraPlugin(),
             ExternalOsintCliBridgePlugin(),
+            VnEnterpriseRegistryPlugin(),
+            VnProcurementIntelPlugin(),
+            AcademicCoauthorGraphPlugin(),
         ):
             self.register(p)
         if extra_plugin_dir and extra_plugin_dir.exists():
@@ -368,11 +432,62 @@ class PluginRegistry:
     def register(self, plugin: ConnectorPlugin) -> None:
         self._plugins[plugin.manifest.id] = plugin
 
+    def get_plugin(self, plugin_id: str) -> Optional[ConnectorPlugin]:
+        return self._plugins.get(plugin_id)
+
     def all_plugins(self) -> list[ConnectorPlugin]:
         return list(self._plugins.values())
 
-    def create_event_bus(self) -> EventDrivenPluginBus:
-        return EventDrivenPluginBus(self.all_plugins())
+    def _connect_plugin_db(self, db_path: str | Path) -> sqlite3.Connection:
+        p = Path(db_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(p, timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS plugin_states (
+                plugin_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        return conn
+
+    def get_disabled_plugins(self, db_path: Optional[str | Path]) -> set[str]:
+        if not db_path:
+            return set()
+        try:
+            with self._connect_plugin_db(db_path) as conn:
+                rows = conn.execute("SELECT plugin_id FROM plugin_states WHERE enabled = 0").fetchall()
+            return {str(r["plugin_id"]) for r in rows}
+        except Exception:
+            return set()
+
+    def set_plugin_enabled(self, db_path: str | Path, plugin_id: str, enabled: bool) -> bool:
+        if plugin_id not in self._plugins:
+            return False
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect_plugin_db(db_path) as conn:
+            conn.execute(
+                """
+                INSERT INTO plugin_states (plugin_id, enabled, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(plugin_id) DO UPDATE SET enabled = excluded.enabled, updated_at = excluded.updated_at
+                """,
+                (plugin_id, 1 if enabled else 0, now_iso),
+            )
+        live_event_hub.publish(
+            "plugin_toggled",
+            {"plugin_id": plugin_id, "enabled": bool(enabled)},
+            workspace_id="",
+        )
+        return True
+
+    def create_event_bus(self, db_path: Optional[str | Path] = None) -> EventDrivenPluginBus:
+        disabled = self.get_disabled_plugins(db_path)
+        active_plugins = [p for p in self._plugins.values() if p.manifest.id not in disabled]
+        return EventDrivenPluginBus(active_plugins)
 
     def _load_external_plugins(self, plugin_dir: Path) -> None:
         for py_file in sorted(plugin_dir.glob("*.py")):
@@ -396,11 +511,119 @@ class PluginRegistry:
         return [p.manifest.model_dump() for p in self._plugins.values()]
 
     async def list_with_health(self, context: dict[str, Any]) -> list[dict[str, Any]]:
+        disabled = self.get_disabled_plugins(context.get("db_path"))
         out: list[dict[str, Any]] = []
         for p in self._plugins.values():
             try:
                 status = await p.health(context)
             except Exception as exc:
                 status = {"ready": False, "detail": str(exc)}
-            out.append({**p.manifest.model_dump(), "health": status})
+            out.append({**p.manifest.model_dump(), "enabled": p.manifest.id not in disabled, "health": status})
         return out
+
+    async def run_plugin(
+        self,
+        plugin_id: str,
+        query: str,
+        context: dict[str, Any],
+        *,
+        event_type: str = "",
+    ) -> dict[str, Any]:
+        """Execute a single registered plugin directly (for MCP agents or Dashboard test runs)."""
+        plugin = self.get_plugin(plugin_id)
+        if plugin is None:
+            return {"ok": False, "plugin_id": plugin_id, "error": f"Unknown plugin: {plugin_id}"}
+
+        db_path = context.get("db_path")
+        if plugin_id in self.get_disabled_plugins(db_path):
+            return {"ok": False, "plugin_id": plugin_id, "error": f"Plugin is disabled: {plugin_id}"}
+
+        clean_query = str(query or "").strip()
+        ws_id = str(context.get("workspace_id") or "").strip()
+        consumes = list(plugin.manifest.consumes or [])
+        chosen_event = str(event_type or "").strip().upper() or (consumes[0] if consumes else "")
+
+        result_payload: dict[str, Any]
+        if consumes and chosen_event in consumes and clean_query:
+            ev = OSINTEvent(event_type=chosen_event, value=clean_query, source_plugin="direct_run")  # type: ignore[arg-type]
+            exec_res = await plugin.handle_event(ev, context)
+            result_payload = {
+                "ok": True,
+                "plugin_id": plugin_id,
+                "mode": "event",
+                "event_type": chosen_event,
+                "sources": exec_res.sources,
+                "emitted_events": [e.model_dump() for e in exec_res.emitted_events],
+                "dorks": exec_res.dorks,
+                "notes": exec_res.notes,
+            }
+        elif plugin_id == "parallel_metasearch":
+            from app.connectors.web_search import WebSearchConnector
+
+            ws_doc = await WebSearchConnector(db_path).collect(clean_query, max_results=8)
+            result_payload = {
+                "ok": True,
+                "plugin_id": plugin_id,
+                "mode": "direct",
+                "engines_used": ws_doc.metadata.get("engines_used", []),
+                "sources": ws_doc.metadata.get("results", []),
+            }
+        elif plugin_id == "deep_document_reader":
+            from app.connectors.document_reader import fetch_and_inspect_document
+
+            res = await fetch_and_inspect_document(
+                clean_query,
+                target_terms=context.get("target_terms") or [],
+                db_path=db_path,
+                exact_word=bool(context.get("exact_word", True)),
+            )
+            result_payload = {"ok": bool(res.get("ok")), "plugin_id": plugin_id, "mode": "direct", "document": res}
+        elif plugin_id == "wayback_archive_recovery":
+            from app.pipeline.agentic_harness import search_wayback_cdx_prefix
+
+            res = await search_wayback_cdx_prefix(clean_query)
+            result_payload = {"ok": bool(res.get("ok", True)), "plugin_id": plugin_id, "mode": "direct", **res}
+        elif plugin_id == "openalex_global_research":
+            authors = await search_openalex_authors(clean_query, organizations=context.get("organizations"))
+            result_payload = {"ok": True, "plugin_id": plugin_id, "mode": "direct", "count": len(authors), "authors": authors}
+        elif plugin_id == "github_public_footprint":
+            users = await search_github_by_name(clean_query, organizations=context.get("organizations"))
+            result_payload = {"ok": True, "plugin_id": plugin_id, "mode": "direct", "count": len(users), "users": users}
+        elif plugin_id == "domain_rdap_crtsh":
+            dom_res = await run_full_passive_domain_recon(clean_query)
+            result_payload = {"ok": bool(dom_res.get("ok")), "plugin_id": plugin_id, "mode": "direct", **dom_res}
+        elif plugin_id == "external_osint_cli_bridge":
+            clis = detect_installed_osint_clis()
+            result_payload = {"ok": True, "plugin_id": plugin_id, "mode": "direct", "clis": clis}
+        elif plugin_id == "vn_enterprise_registry":
+            from app.connectors.vn_structured_intel import lookup_vn_enterprise_public
+
+            ent_res = await lookup_vn_enterprise_public(clean_query, db_path=db_path)
+            result_payload = {"ok": bool(ent_res.get("ok")), "plugin_id": plugin_id, "mode": "direct", **ent_res}
+        elif plugin_id == "vn_procurement_intel":
+            from app.connectors.vn_structured_intel import extract_vn_procurement_records
+
+            proc_res = await extract_vn_procurement_records(
+                clean_query,
+                bidder_name=str(context.get("bidder_name") or ""),
+                db_path=db_path,
+            )
+            result_payload = {"ok": bool(proc_res.get("ok")), "plugin_id": plugin_id, "mode": "direct", **proc_res}
+        elif plugin_id == "academic_coauthor_graph":
+            from app.connectors.vn_structured_intel import fetch_academic_coauthor_network
+
+            acad_res = await fetch_academic_coauthor_network(
+                clean_query,
+                orcid=str(context.get("orcid") or ""),
+            )
+            result_payload = {"ok": bool(acad_res.get("ok")), "plugin_id": plugin_id, "mode": "direct", **acad_res}
+        else:
+            raw_out = await plugin.execute(clean_query, context)
+            result_payload = {"ok": True, "plugin_id": plugin_id, "mode": "custom", **raw_out}
+
+        live_event_hub.publish(
+            "plugin_executed",
+            {"plugin_id": plugin_id, "query": clean_query[:120], "ok": bool(result_payload.get("ok"))},
+            workspace_id=ws_id,
+        )
+        return result_payload

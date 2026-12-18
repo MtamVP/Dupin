@@ -22,7 +22,10 @@ from __future__ import annotations
 import html as html_lib
 import io
 import json
+import os
 import re
+import subprocess
+import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -156,6 +159,32 @@ def _register_unicode_fonts() -> tuple[str, str, str]:
     return _SANS, _SANS_BOLD, _SANS_ITALIC
 
 
+def _mask_vn_mobile_phones(text: str) -> str:
+    """Mask genuine Vietnamese mobile phone numbers without corrupting tax IDs (MST 0312567933) or branch codes."""
+    s = str(text or "")
+    pattern = re.compile(
+        r"(?<!MST\s)(?<!MST:\s)(?<![A-Za-z0-9/.\-])"
+        r"((?:\+84|0)(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-46-9])(?:[\s.-]?\d){7})"
+        r"(?!\d)(?!-\d{2,})",
+        flags=re.IGNORECASE,
+    )
+    return pattern.sub("[đã ẩn SĐT]", s)
+
+
+def _truncate_word_boundary(text: str, max_len: int = 50) -> str:
+    """Truncate header/title cleanly at a word boundary without leaving chopped syllables or trailing dashes."""
+    s = re.sub(r"^(?:Hồ sơ OSINT|Hồ sơ Chuyên án)\s*[:—\-]\s*", "", str(text or "").strip(), flags=re.I)
+    s = re.sub(r"\s+", " ", s).strip()
+    if len(s) <= max_len:
+        return s
+    cut = s[: max_len - 1]
+    sp = cut.rfind(" ")
+    if sp >= int(max_len * 0.45):
+        cut = cut[:sp]
+    cut = cut.rstrip(" —-–:,;.")
+    return f"{cut}…"
+
+
 def _infer_source_org(url: str) -> str:
     """Derive a clean publication/agency name from a URL for Section 9 Appendix."""
     u = str(url or "").lower()
@@ -171,6 +200,10 @@ def _infer_source_org(url: str) -> str:
         ("dantri.com.vn", "Báo Dân Trí"),
         ("thanhnien.vn", "Báo Thanh Niên"),
         ("tuoitre.vn", "Báo Tuổi Trẻ"),
+        ("nhandan.vn", "Báo Nhân Dân"),
+        ("vietnamnet.vn", "VietNamNet"),
+        ("vietnamhoinhap.vn", "Việt Nam Hội Nhập"),
+        ("chinhsachcuocsong.vnanet.vn", "TTXVN (Chính sách & Cuộc sống)"),
         ("tinnhanhchungkhoan.vn", "Tin Nhanh Chứng Khoán"),
         ("sggp.org.vn", "SGGP Đầu Tư Tài Chính"),
         ("congthuong.vn", "Báo Công Thương"),
@@ -179,7 +212,38 @@ def _infer_source_org(url: str) -> str:
         ("ey.com", "EY Việt Nam"),
         ("thuvienphapluat.vn", "Thư Viện Pháp Luật"),
         ("masothue.com", "Mã Số Thuế"),
+        ("dauthau.asia", "DauThau.info"),
+        ("dauthau.info", "DauThau.info"),
+        ("bidwinner.info", "BidWinner"),
+        ("muasamcong.mpi.gov.vn", "Hệ thống Mạng Đấu thầu Quốc gia"),
+        ("dav.gov.vn", "Cục Quản lý Dược (Bộ Y tế)"),
+        ("imda.moh.gov.vn", "Bộ Y tế (IMDA)"),
+        ("vimda.moh.gov.vn", "Bộ Y tế (IMDA)"),
+        ("baohiemxahoi.gov.vn", "Bảo hiểm Xã hội"),
+        ("bvag.com.vn", "BVĐK Trung tâm An Giang"),
+        ("vov.vn", "Báo Điện tử VOV"),
+        ("danviet.vn", "Báo Dân Việt"),
         ("medinet.gov.vn", "Sở Y tế TP.HCM"),
+        ("khoaduoc.pnt.edu.vn", "Khoa Dược - ĐH Y khoa Phạm Ngọc Thạch"),
+        ("pnt.edu.vn", "ĐH Y khoa Phạm Ngọc Thạch"),
+        ("vienkiemnghiem.gov.vn", "Viện Kiểm nghiệm thuốc TP.HCM"),
+        ("nifm.org.vn", "Viện Kiểm nghiệm thuốc TW"),
+        ("xaydungchinhsach.chinhphu.vn", "Cổng TTĐT Chính phủ"),
+        ("vista.gov.vn", "Cục TT KH&CN Quốc gia (VISTA)"),
+        ("sti.gov.vn", "CSDL Nhân lực KH&CN (STI)"),
+        ("thuvientphcm.gov.vn", "Thư viện KHTH TP.HCM"),
+        ("khcn.haui.edu.vn", "ĐH Công nghiệp Hà Nội (KHCN)"),
+        ("pubmed.ncbi.nlm.nih.gov", "PubMed (NIH)"),
+        ("scholar.google.com", "Google Scholar"),
+        ("orcid.org", "ORCID"),
+        ("ovid.com", "Ovid / Wolters Kluwer"),
+        ("bostonpharma.com.vn", "Boston Pharma"),
+        ("duocdienvietnam.com", "Hội đồng Dược điển VN"),
+        ("medpharmres.com", "MedPharmRes (UMP)"),
+        ("jprdi.vn", "Tạp chí NC&PT Dược"),
+        ("tapchikiemnghiem.vn", "Tạp chí Kiểm nghiệm Dược & Mỹ phẩm"),
+        ("tapchiyhoctphcm.vn", "Tạp chí Y học TP.HCM"),
+        ("medibase.vn", "Medibase (Cục QLD)"),
         ("gov.vn", "Cổng TTĐT Cơ quan Nhà nước"),
     ]
     for dom, name in mapping:
@@ -187,6 +251,33 @@ def _infer_source_org(url: str) -> str:
             return name
     m = re.search(r"https?://(?:www\.)?([^/]+)", u)
     return m.group(1) if m else "Nguồn công khai"
+
+
+def _humanize_edge_title(src_label: str, tgt_label: str, relation: str, evidence_quote: str = "") -> str:
+    """Turn graph edge metadata into a readable Vietnamese/human source description (no raw UPPER_SNAKE_CASE)."""
+    q = str(evidence_quote or "").strip()
+    if q and not re.fullmatch(r"[A-Z0-9_]{3,}", q):
+        return q[:95]
+    rel_clean = re.sub(r"\s+", " ", str(relation or "").replace("_", " ")).strip().lower()
+    if src_label and tgt_label and rel_clean:
+        return f"{src_label} - {tgt_label} ({rel_clean})"
+    if src_label and tgt_label:
+        return f"{src_label} - {tgt_label}"
+    return rel_clean.capitalize() or "Liên kết đã kiểm chứng"
+
+
+def _is_generic_source_title(title: str) -> bool:
+    t = str(title or "").strip().lower()
+    if not t or t.startswith(("http://", "https://")):
+        return True
+    if re.fullmatch(r"[A-Z0-9_]{3,}", str(title or "").strip()):
+        return True
+    return t in {
+        "vai trò & liên hệ với mục tiêu",
+        "vai trò & liên hệ",
+        "nguồn công khai",
+        "related",
+    }
 
 
 def _build_source_registry(
@@ -201,41 +292,58 @@ def _build_source_registry(
     """Collect deduplicated verified source URLs and assign stable `[SRC-01]`..`[SRC-NN]` codes."""
     registry: list[dict[str, str]] = []
     url_to_code: dict[str, str] = {}
+    url_to_entry: dict[str, dict[str, str]] = {}
     verified_urls = {
         str(it.get("source_url") or "").strip().rstrip("/").lower()
         for it in dossier_items
         if it.get("source_url")
     }
 
+    def _sanitize_title(raw_title: str, fallback_url: str) -> str:
+        clean_title = clean_fn((raw_title or "").strip() or fallback_url[:90])
+        if omit_contact_only:
+            clean_title = re.sub(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", "[đã ẩn liên hệ]", clean_title, flags=re.I)
+            clean_title = _mask_vn_mobile_phones(clean_title)
+        return clean_title
+
     def _add(url: str, title: str = "") -> Optional[str]:
         u = str(url or "").strip()
         if not u.startswith(("http://", "https://")):
             return None
         key = u.rstrip("/").lower()
+        new_title = _sanitize_title(title, u)
         if key in url_to_code:
+            existing = url_to_entry.get(key)
+            if existing and _is_generic_source_title(existing["title"]) and not _is_generic_source_title(new_title):
+                existing["title"] = new_title
             return url_to_code[key]
         code = f"SRC-{len(registry) + 1:02d}"
         url_to_code[key] = code
-        clean_title = clean_fn(title.strip() or u[:90])
-        # Never expose raw email/phone inside source titles
-        if omit_contact_only:
-            clean_title = re.sub(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", "[đã ẩn liên hệ]", clean_title, flags=re.I)
-            clean_title = re.sub(r"\b(?:\+84|0)\d[\d.\-\s]{7,12}\b", "[đã ẩn SĐT]", clean_title)
-        registry.append(
-            {
-                "code": code,
-                "url": clean_fn(u),
-                "raw_url": u,
-                "title": clean_title,
-                "org": _infer_source_org(u),
-            }
-        )
+        entry = {
+            "code": code,
+            "url": clean_fn(u),
+            "raw_url": u,
+            "title": new_title,
+            "org": _infer_source_org(u),
+        }
+        registry.append(entry)
+        url_to_entry[key] = entry
         return code
 
     for it in dossier_items:
-        if omit_contact_only and _is_personal_contact_item(it.get("field_key", ""), it.get("field_value", "")):
+        fk = str(it.get("field_key") or "").strip()
+        fv = str(it.get("field_value") or "").strip()
+        if omit_contact_only and _is_personal_contact_item(fk, fv):
             continue
-        _add(it.get("source_url", ""), f"{it.get('field_key', '')}")
+        subj = str(it.get("subject_name") or "").strip()
+        srel = str(it.get("subject_relation") or "").strip()
+        if subj and _is_generic_source_title(fk):
+            lbl = f"{subj}{f' ({srel})' if srel else ''}: {fv[:65]}"
+        elif subj and subj.lower() not in fk.lower():
+            lbl = f"{subj}: {fk}"
+        else:
+            lbl = fk
+        _add(it.get("source_url", ""), lbl)
 
     for msg in chat_messages:
         payload = msg.get("payload") or {}
@@ -250,6 +358,7 @@ def _build_source_registry(
     for d in deep_docs:
         _add(d.get("url", ""), d.get("title", ""))
 
+    node_labels = {n.id: n.label for n in snapshot.nodes}
     for n in snapshot.nodes:
         for c in n.claims:
             if omit_contact_only and _is_personal_contact_item(c.key, str(c.value)):
@@ -257,12 +366,14 @@ def _build_source_registry(
             c_key = str(c.source_url or "").strip().rstrip("/").lower()
             if verified_only and c_key not in verified_urls:
                 continue
-            _add(c.source_url, f"{n.label} — {c.key}")
+            _add(c.source_url, f"{n.label}: {c.key}")
     for e in snapshot.edges:
         e_key = str(e.source_url or "").strip().rstrip("/").lower()
         if verified_only and e_key and e_key not in verified_urls:
             continue
-        _add(e.source_url, f"{e.relation}")
+        s_lbl = node_labels.get(e.source_id, "")
+        t_lbl = node_labels.get(e.target_id, "")
+        _add(e.source_url, _humanize_edge_title(s_lbl, t_lbl, e.relation, e.evidence_quote))
 
     return registry, url_to_code
 
@@ -632,7 +743,7 @@ async def synthesize_ai_intelligence_brief(
 
     # Filter out personal contact items before feeding to AI
     dossier_lines: list[str] = []
-    for it in dossier_items[:45]:
+    for it in dossier_items[:80]:
         if _is_personal_contact_item(it.get("field_key", ""), it.get("field_value", "")):
             continue
         subj = clean(it.get("subject_name") or "").strip()
@@ -644,7 +755,7 @@ async def synthesize_ai_intelligence_brief(
 
     node_map = {n.id: n.label for n in snapshot.nodes}
     edge_lines = []
-    for e in snapshot.edges[:30]:
+    for e in snapshot.edges[:50]:
         s_lbl = clean(node_map.get(e.source_id, e.source_id))
         t_lbl = clean(node_map.get(e.target_id, e.target_id))
         code = url_to_code.get(str(e.source_url or "").strip().rstrip("/").lower(), "")
@@ -657,48 +768,57 @@ async def synthesize_ai_intelligence_brief(
         txt = clean(str(m.get("content") or "")).strip()
         if not txt:
             continue
-        # Strip raw personal emails/phones from narrative input so AI won't echo them
+        # Strip raw personal emails/mobile phones from narrative input so AI won't echo them (never touch MST/QĐ codes)
         txt = re.sub(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", "[đã lược email]", txt, flags=re.I)
-        txt = re.sub(r"\b(?:\+84|0)\d[\d.\-\s]{7,12}\b", "[đã lược SĐT]", txt)
-        snippet = txt[:3200]
-        if total_chars + len(snippet) > 15000:
+        txt = _mask_vn_mobile_phones(txt)
+        snippet = txt[:8000]
+        if total_chars + len(snippet) > 36000:
             break
         report_chunks.append(f"[Lượt {idx} · {role_lbl}]\n{snippet}")
         total_chars += len(snippet)
 
-    source_catalog = "\n".join(f"[{r['code']}] ({r['org']}) {r['title']} -> {r['url']}" for r in registry[:45])
+    source_catalog = "\n".join(f"[{r['code']}] ({r['org']}) {r['title']} -> {r['url']}" for r in registry[:60])
 
     prompt = f"""Bạn là Biên tập viên Hồ sơ Điều tra Tài chính & OSINT chuyên nghiệp.
-Nhiệm vụ: Tái cấu trúc toàn bộ dữ liệu đầu vào dưới đây thành một **HỒ SƠ CHUYÊN ÁN** gọn, đọc tuần tự theo mạch thời gian (khung 0 → 9), tiếng Việt chuẩn mực, khách quan.
+Nhiệm vụ: Tái cấu trúc toàn bộ dữ liệu đầu vào dưới đây thành một **HỒ SƠ CHUYÊN ÁN CHUYÊN SÂU** đầy đủ, giàu thông tin định lượng, đọc tuần tự theo mạch thời gian (khung 0 → 9), tiếng Việt chuẩn mực, khách quan.
 
-NGUYÊN TẮC BẮT BUỘC CHỐNG ẢO GIÁC (VI PHẠM LÀ HỎNG HỒ SƠ):
+NGUYÊN TẮC BẮT BUỘC CHỐNG ẢO GIÁC & CHỐNG SƠ SÀI (VI PHẠM LÀ HỎNG HỒ SƠ):
 1. CHỈ DÙNG DỮ KIỆN CÓ TRONG ĐẦU VÀO. Tuyệt đối không bịa số liệu, không bịa ngày tháng, không tự thêm kiến thức ngoài.
-2. Mọi sự kiện, con số và dòng timeline PHẢI gắn đúng mã `["SRC-XX"]` từ DANH MỤC NGUỒN.
-3. KHÔNG ĐƯỢC SUY LUẬN CẢM TÍNH / HALLUCINATE:
+2. GIỮ ĐẦY ĐỦ CHI TIẾT ĐỊNH LƯỢNG & ĐỊNH MỨC ĐỘ DÀY TỐI THIỂU: KHÔNG tóm tắt qua loa làm rơi mất dữ kiện!
+   - `kpi_cards`: Bắt buộc trả **đúng 4 thẻ KPI** định lượng nổi bật nhất từ đầu vào.
+   - `quick_summary`: Trả **4 đến 6 gạch đầu dòng** đầy đủ chân dung, vị thế kép/học hàm, thành tựu/hợp đồng chính, dấu vết thương mại/pháp nhân, kết quả đối chiếu mục tiêu liên quan và tách bạch trùng tên.
+   - `personnel_map`: Liệt kê **đầy đủ mọi cá nhân, lãnh đạo, đồng tác giả, đối tác MOU và pháp nhân liên quan** có trong đầu vào (8–15 dòng nếu đủ dữ kiện).
+   - `timeline_phases`: Chia **3–4 giai đoạn** theo thời gian với **10–18 mốc cụ thể** (giữ số QĐ, tên trường/viện, giải thưởng, MOU, bằng giải pháp hữu ích).
+   - `mechanisms`: **3–4 cơ chế / mảng trọng yếu** trình bày sâu (quản lý & chuyên môn, sở hữu trí tuệ & công bố khoa học, thương mại hóa/hợp tác công-tư, đối chiếu giao cắt trọng tâm).
+   - `reconciliation_metrics`: **8–20 dòng** chi tiết mọi chỉ số, đề tài, bằng sáng chế/bản quyền, hợp đồng/MOU, dự án, gói thầu hoặc chỉ số học thuật (ORCID, Scholar, h-index...).
+   - `target_profile.confirmed_facts`: **5–8 mục** xác nhận rõ ràng; `unproven_items`: **3–5 mục**; `unverified_leads`: **2–4 mục**; `homonyms`: liệt kê từng đối tượng trùng tên đã loại trừ thành mảng JSON riêng để in thành bảng đối chiếu.
+3. GẮN NGUỒN SẠCH KHÔNG LẶP: Đặt mã nguồn trong mảng `"source_refs": ["SRC-01"]` và KHÔNG lặp lại `[SRC-01]` ở cuối chuỗi `text` nếu mã đó đã nằm trong `source_refs`. Nếu nêu nguồn ngay trong câu dài (ví dụ `[SRC-04, SRC-19]`), chỉ đặt 1 lần tại vế tương ứng.
+4. KHÔNG ĐƯỢC SUY LUẬN CẢM TÍNH / HALLUCINATE:
    - Nhãn `"SỰ THẬT"`: Chỉ dùng khi có nguồn trực tiếp trong đầu vào.
-   - Nhãn `"SUY LUẬN"`: CHỈ được dùng khi có số liệu cụ thể hoặc chuỗi văn bản xác thực làm căn cứ (BẮT BUỘC ghi rõ `căn cứ: ...` kèm mã nguồn). Nếu thiếu số liệu/dẫn chứng trực tiếp, KHÔNG suy luận mà chuyển sang `"CẦN XÁC MINH"`.
-   - Nhãn `"CẦN XÁC MINH"`: Dùng cho mọi khoảng trống dữ liệu, kết quả tố tụng chưa công khai, hoặc nhân vật trùng tên chưa đủ căn cứ đồng nhất.
-4. KHÔNG KẾT TỘI CÁ NHÂN: Không viết kiểu "rút lui có tính toán", "giao dịch nội gián" khi nguồn chỉ ghi xử phạt hành chính CBTT hoặc miễn nhiệm. Hành vi của người thân trình bày tách biệt, tuyệt đối không gán cho mục tiêu chính.
-5. MỖI SỰ KIỆN CHỈ TRÌNH BÀY CHI TIẾT MỘT LẦN ở mục phù hợp nhất; các chỗ khác chỉ tóm gọn 1 dòng và ghi `(xem 4.x)`. Mỗi ô bảng tối đa 2 câu ngắn gọn.
-6. TUYỆT ĐỐI KHÔNG đưa email, SĐT, máy lẻ nội bộ, hay dữ liệu máy đọc 8D (`stylometry`, `technical_artifact`) vào nội dung. Không dùng từ "TỐI MẬT" hay dấu mật giả.
-7. Khi cùng 1 chỉ số tài chính có nhiều giá trị khác nhau (ví dụ lỗ lũy kế trước/sau kiểm toán, riêng lẻ/hợp nhất), LIỆT KÊ ĐẦY ĐỦ vào `reconciliation_metrics` kèm mốc thời gian + phạm vi + nguồn; tuyệt đối không tự chọn 1 số.
-8. Liệt kê các mâu thuẫn ngày tháng, số liệu lệch hoặc điểm cần kiểm chứng vào `review_points` (Mục 8).
+   - Nhãn `"SUY LUẬN"`: CHỈ dùng khi có căn cứ số liệu/văn bản cụ thể (`căn cứ: ...` kèm mã nguồn).
+   - Nhãn `"CẦN XÁC MINH"`: Dùng cho mọi khoảng trống dữ liệu, văn bản chưa công khai hoặc manh mối cần đối chiếu tiếp.
+5. KHÔNG KẾT TỘI CÁ NHÂN. Hành vi của người thân/đối tác trình bày tách biệt.
+6. TUYỆT ĐỐI KHÔNG đưa email cá nhân hay SĐT di động cá nhân vào nội dung (nhưng GIỮ NGUYÊN mã số thuế như `MST 0312567933`, mã số đề tài `TN18/C10`, số QĐ, ORCID, Google Scholar ID). Không dùng từ "TỐI MẬT".
+7. Liệt kê mâu thuẫn ngày tháng, số liệu lệch, nhiễu trùng tên hoặc điểm cần kiểm chứng vào `review_points` (Mục 8).
 
 Trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm chữ bên ngoài JSON) theo cấu trúc sau:
 {{
   "case_subject": "Tên chuyên án ngắn gọn, trung lập",
-  "confidence_rating": "Cao đối với mốc tài chính/quản lý · Trung bình/Thấp đối với phần chưa có văn bản công khai",
+  "confidence_rating": "Cao đối với mốc học thuật/tài chính/quản lý · Trung bình đối với phần chưa có văn bản công khai",
+  "kpi_cards": [
+    {{"value": "Con số nổi bật ngắn", "label": "Diễn giải ngắn rõ nguồn [SRC-01]"}}
+  ],
   "quick_summary": [
-    {{"label": "SỰ THẬT", "text": "1-2 câu súc tích trả lời ai / chuyện gì / khi nào / hậu quả...", "source_refs": ["SRC-01"]}}
+    {{"label": "SỰ THẬT", "text": "2-3 câu giàu thông tin định lượng trả lời ai / chức vụ / quy mô / kết quả đối chiếu (không lặp mã SRC ở cuối nếu đã đưa vào source_refs)", "source_refs": ["SRC-01"]}}
   ],
   "personnel_map": [
     {{
-      "group": "Ban điều hành / HĐQT / Người thân (tách biệt) / Tổ chức & bên ngoài",
+      "group": "Tên nhóm rõ ràng (VD: Lãnh đạo & Cộng sự / Học thuật & Đồng tác giả / Đối tác & Pháp nhân thương mại / Bên liên quan khác)",
       "name": "Họ tên hoặc Tên tổ chức",
       "role": "Vai trò ngắn gọn",
       "period": "MM/YYYY – MM/YYYY",
-      "key_action": "Hành vi / sự kiện chính (tối đa 2 câu, không lặp chi tiết đã ở Mục 4)",
-      "legal_status": "Tình trạng pháp lý đúng theo nguồn (ghi rõ nếu chưa có văn bản khởi tố)",
+      "key_action": "Hành vi / sự kiện chính đầy đủ số liệu cốt lõi",
+      "legal_status": "Tình trạng pháp lý / đương nhiệm đúng theo nguồn",
       "source_refs": ["SRC-01"]
     }}
   ],
@@ -707,48 +827,51 @@ Trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm chữ 
       "phase_title": "GĐ1 (YYYY–YYYY): Tên giai đoạn",
       "summary": "Đúng 2 câu tóm tắt bối cảnh giai đoạn.",
       "events": [
-        {{"date": "DD/MM/YYYY hoặc MM/YYYY", "event": "Sự kiện ngắn gọn (tối đa 2 câu)", "actors": "Nhân vật/tổ chức", "source_refs": ["SRC-01"]}}
+        {{"date": "DD/MM/YYYY hoặc MM/YYYY", "event": "Sự kiện chi tiết (giữ rõ số QĐ, tên trường/cơ quan, giá trị)", "actors": "Nhân vật/tổ chức", "source_refs": ["SRC-01"]}}
       ]
     }}
   ],
   "mechanisms": [
     {{
       "code": "4.1",
-      "title": "Tên cơ chế / vấn đề chính",
+      "title": "Tên cơ chế / cấu trúc vận hành / vấn đề trọng yếu",
       "label": "SỰ THẬT",
-      "description": "Mô tả ngắn gọn (1-2 câu)",
-      "operation": "Cách vận hành cụ thể (1-2 câu)",
-      "metrics": "Các số liệu đã xác thực (bắt buộc có số)",
+      "description": "Mô tả rõ ràng (2 câu)",
+      "operation": "Cách vận hành cụ thể (2-3 câu)",
+      "metrics": "Các số liệu định lượng đã xác thực (bắt buộc giữ đủ số liệu)",
       "actors": "Nhân vật / tổ chức liên quan",
       "source_refs": ["SRC-01", "SRC-02"]
     }}
   ],
   "reconciliation_metrics": [
-    {{"metric": "Tên chỉ số", "period": "Mốc thời gian", "value": "Giá trị chính xác", "scope": "Riêng lẻ / Hợp nhất / Trước hay sau soát xét", "source_refs": ["SRC-01"]}}
+    {{"metric": "Tên chỉ số / Đề tài / Bằng SHTT / Hợp đồng / Gói thầu", "period": "Mốc thời gian / Năm", "value": "Giá trị chính xác", "scope": "Đơn vị / Phạm vi / Ghi chú", "source_refs": ["SRC-01"]}}
   ],
   "target_profile": {{
     "has_target": true,
-    "name": "Tên đối tượng trọng tâm (nếu có)",
-    "short_bio": "Lý lịch ngắn (KHÔNG email/SĐT)",
-    "career_milestones": "Chức vụ theo mốc thời gian",
+    "name": "Tên đối tượng trọng tâm",
+    "short_bio": "Lý lịch ngắn (ngày sinh, quê quán, học hàm/học vị, ngoại ngữ, định danh KH&CN — KHÔNG email/SĐT di động)",
+    "career_milestones": "Chức vụ & vai trò theo mốc thời gian",
     "confirmed_facts": [
-      {{"text": "Dữ kiện đã có nguồn xác nhận (tối đa 2 câu)", "source_refs": ["SRC-01"]}}
+      {{"text": "Dữ kiện đã có nguồn xác nhận đầy đủ mốc & số liệu", "source_refs": ["SRC-01"]}}
     ],
     "unproven_items": [
       "Điểm chưa có bằng chứng hoặc chưa có văn bản công khai (ghi rõ ranh giới)"
     ],
-    "disambiguation_note": "Gộp 1 đoạn ngắn các trường hợp trùng tên đã loại trừ.",
+    "homonyms": [
+      {{"name": "Tên + dấu hiệu phân biệt (SN/đơn vị)", "reason": "Lý do loại trừ cụ thể", "status": "ĐÃ LOẠI TRỪ"}}
+    ],
+    "disambiguation_note": "Tóm tắt ngắn nguyên tắc tách bạch trùng tên.",
     "unverified_leads": [
-      {{"text": "Manh mối chưa đủ căn cứ đồng nhất (tách khỏi kết luận)", "source_refs": ["SRC-16"]}}
+      {{"text": "Manh mối chưa đủ căn cứ đồng nhất hoặc rào cản pháp lý cần kiểm tra tiếp", "source_refs": ["SRC-10"]}}
     ]
   }},
   "assessment": {{
-    "established_facts": "Tóm tắt các sự thật đã xác lập có nguồn trực tiếp [SRC-XX].",
+    "established_facts": "Tổng hợp đầy đủ các sự thật đã xác lập có nguồn trực tiếp [SRC-XX].",
     "grounded_inferences": "Chỉ nêu suy luận có căn cứ số liệu/văn bản cụ thể kèm [SRC-XX]; không suy diễn cảm tính.",
     "verification_gaps": "Các khoảng trống dữ liệu và đầu việc cần xác minh thêm."
   }},
   "review_points": [
-    {{"item": "Tên điểm cần rà soát / mâu thuẫn nội bộ", "detail": "Giải thích chênh lệch ngày tháng, số liệu hoặc điểm cần thận trọng."}}
+    {{"item": "Tên điểm cần rà soát / mâu thuẫn nội bộ / lọc nhiễu", "detail": "Giải thích chênh lệch ngày tháng, số liệu hoặc điểm cần thận trọng."}}
   ]
 }}
 
@@ -786,11 +909,12 @@ Trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm chữ 
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
                     "temperature": 0.1,
+                    "maxOutputTokens": 16384,
                     "responseMimeType": "application/json",
                 },
             }
             try:
-                async with httpx.AsyncClient(timeout=55.0) as client:
+                async with httpx.AsyncClient(timeout=90.0) as client:
                     resp = await client.post(endpoint, json=body)
                 if resp.status_code == 429:
                     continue
@@ -838,13 +962,23 @@ def _render_source_ref_links(refs: list[str], code_to_url: dict[str, str]) -> st
 
 
 def _linkify_inline_refs_rl(text: str, code_to_url: dict[str, str]) -> str:
-    """Convert inline `[SRC-XX]` markers in escaped prose to clickable ReportLab links."""
+    """Convert inline `[SRC-XX]` or `[SRC-04, SRC-19]` markers in escaped prose into clickable ReportLab links."""
     escaped = _esc(text)
-    return re.sub(
-        r"\[(SRC-\d+)\]",
-        lambda m: _render_source_ref_links([m.group(1)], code_to_url),
-        escaped,
-    )
+
+    def _repl(match: re.Match[str]) -> str:
+        parts = [p.strip().upper() for p in match.group(1).split(",") if p.strip()]
+        return _render_source_ref_links(parts, code_to_url) or match.group(0)
+
+    return re.sub(r"\[(SRC-\d+(?:\s*,\s*SRC-\d+)*)\]", _repl, escaped, flags=re.IGNORECASE)
+
+
+def _render_text_with_refs_rl(text: str, refs: list[str], code_to_url: dict[str, str]) -> str:
+    """Linkify inline `[SRC-XX]` codes and append only missing codes from `refs` (zero duplicates)."""
+    existing = {m.upper() for m in re.findall(r"SRC-\d+", text or "", flags=re.IGNORECASE)}
+    missing = [r for r in (refs or []) if str(r or "").strip().upper().strip("[]") not in existing]
+    rendered = _linkify_inline_refs_rl(text, code_to_url)
+    extra = _render_source_ref_links(missing, code_to_url)
+    return f"{rendered} {extra}".strip() if extra else rendered
 
 
 def _badge_rl(label: str) -> str:
@@ -876,6 +1010,55 @@ def _make_table(rows: list[list[Any]], col_widths: list[float], header_bg: Any =
     return tbl
 
 
+def _render_html_to_pdf_weasyprint(html_str: str) -> Optional[bytes]:
+    """Render publication-grade A4 HTML directly to PDF using WeasyPrint (primary engine in Docker Linux)."""
+    try:
+        from weasyprint import HTML  # type: ignore
+
+        pdf_bytes = HTML(string=html_str).write_pdf()
+        return pdf_bytes if pdf_bytes and pdf_bytes.startswith(b"%PDF") else None
+    except Exception:
+        return None
+
+
+def _render_html_to_pdf_browser(html_str: str) -> Optional[bytes]:
+    """Render publication-grade A4 HTML to PDF via headless Edge/Chrome (native Windows/macOS fallback)."""
+    candidates = [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/google-chrome",
+    ]
+    browser = next((p for p in candidates if Path(p).exists()), None)
+    if not browser:
+        return None
+    try:
+        with tempfile.TemporaryDirectory(prefix="dupin_pdf_") as tmpdir:
+            html_path = Path(tmpdir) / "report.html"
+            pdf_path = Path(tmpdir) / "report.pdf"
+            html_path.write_text(html_str, encoding="utf-8")
+            file_uri = html_path.resolve().as_uri()
+            cmd = [
+                browser,
+                "--headless=new",
+                "--disable-gpu",
+                "--no-sandbox",
+                "--no-pdf-header-footer",
+                f"--print-to-pdf={pdf_path}",
+                file_uri,
+            ]
+            res = subprocess.run(cmd, capture_output=True, timeout=60)
+            if res.returncode == 0 and pdf_path.exists():
+                data = pdf_path.read_bytes()
+                if data.startswith(b"%PDF"):
+                    return data
+    except Exception:
+        return None
+    return None
+
+
 def render_classified_dossier_pdf(
     snapshot: GraphSnapshot,
     dossier_items: list[dict[str, Any]],
@@ -885,7 +1068,55 @@ def render_classified_dossier_pdf(
     redact: bool = False,
     verified_only: bool = False,
 ) -> bytes:
-    """Render the unified Chuyên án 0 → 9 Case-File PDF (A4, Unicode Sans-Serif, Navy+Crimson, zero fake stamps)."""
+    """Render the unified Chuyên án 0 → 9 Case-File PDF with exact HTML/CSS parity.
+
+    Engine priority:
+    1. WeasyPrint (fast, native CSS Paged Media `@page` in Docker Linux)
+    2. Headless Edge/Chrome `--print-to-pdf` (native Windows/macOS dev)
+    3. ReportLab fallback (if neither HTML engine is available, or `DUPIN_PDF_ENGINE=reportlab`)
+    """
+    engine_pref = os.environ.get("DUPIN_PDF_ENGINE", "auto").strip().lower()
+    if engine_pref != "reportlab":
+        html_str = render_case_dossier_html(
+            snapshot=snapshot,
+            dossier_items=dossier_items,
+            brief=brief,
+            registry=registry,
+            url_to_code=url_to_code,
+            redact=redact,
+            verified_only=verified_only,
+            for_pdf=True,
+        )
+        if engine_pref in ("auto", "weasyprint"):
+            wp_bytes = _render_html_to_pdf_weasyprint(html_str)
+            if wp_bytes:
+                return wp_bytes
+        if engine_pref in ("auto", "browser"):
+            br_bytes = _render_html_to_pdf_browser(html_str)
+            if br_bytes:
+                return br_bytes
+
+    return _render_classified_dossier_pdf_reportlab(
+        snapshot=snapshot,
+        dossier_items=dossier_items,
+        brief=brief,
+        registry=registry,
+        url_to_code=url_to_code,
+        redact=redact,
+        verified_only=verified_only,
+    )
+
+
+def _render_classified_dossier_pdf_reportlab(
+    snapshot: GraphSnapshot,
+    dossier_items: list[dict[str, Any]],
+    brief: dict[str, Any],
+    registry: list[dict[str, str]],
+    url_to_code: dict[str, str],
+    redact: bool = False,
+    verified_only: bool = False,
+) -> bytes:
+    """Fallback ReportLab renderer for minimal environments without WeasyPrint or headless Chromium."""
     clean = redact_pii if redact else (lambda x: str(x or ""))
     sans, sans_bold, sans_ital = _register_unicode_fonts()
 
@@ -982,16 +1213,13 @@ def render_classified_dossier_pdf(
     for q in q_items[:7]:
         if isinstance(q, str):
             q = {"label": "SỰ THẬT", "text": q, "source_refs": []}
-        refs_html = _render_source_ref_links(q.get("source_refs") or [], code_to_url)
-        line = f"• {_badge_rl(q.get('label', 'SỰ THẬT'))} {_linkify_inline_refs_rl(clean(q.get('text', '')), code_to_url)}"
-        if refs_html:
-            line += f" {refs_html}"
+        body_with_refs = _render_text_with_refs_rl(clean(q.get("text", "")), q.get("source_refs") or [], code_to_url)
+        line = f"• {_badge_rl(q.get('label', 'SỰ THẬT'))} {body_with_refs}"
         story.append(Paragraph(line, st_bullet))
 
     # --- 2. BẢN ĐỒ NHÂN VẬT / TỔ CHỨC ---
     personnel = brief.get("personnel_map") or []
     if personnel:
-        story.append(PageBreak())
         _add_sec("2. Bản đồ nhân vật và tổ chức liên quan")
         grouped: dict[str, list[dict[str, Any]]] = {}
         for row in personnel:
@@ -1178,8 +1406,8 @@ def render_classified_dossier_pdf(
             left_lines = []
             for cf in conf_list:
                 if isinstance(cf, dict):
-                    r_h = _render_source_ref_links(cf.get("source_refs") or [], code_to_url)
-                    left_lines.append(f"• {_badge_rl('SỰ THẬT')} {_linkify_inline_refs_rl(clean(cf.get('text', '')), code_to_url)} {r_h}")
+                    body_refs = _render_text_with_refs_rl(clean(cf.get("text", "")), cf.get("source_refs") or [], code_to_url)
+                    left_lines.append(f"• {_badge_rl('SỰ THẬT')} {body_refs}")
                 else:
                     left_lines.append(f"• {_badge_rl('SỰ THẬT')} {_esc(clean(cf))}")
             right_lines = [f"• {_badge_rl('CẦN XÁC MINH')} {_esc(clean(u))}" for u in unpr_list]
@@ -1223,11 +1451,10 @@ def render_classified_dossier_pdf(
             )
         for ul in tp.get("unverified_leads") or []:
             if isinstance(ul, dict):
-                r_h = _render_source_ref_links(ul.get("source_refs") or [], code_to_url)
+                ul_body = _render_text_with_refs_rl(clean(ul.get("text", "")), ul.get("source_refs") or [], code_to_url)
                 story.append(
                     Paragraph(
-                        f"{_badge_rl('CẦN XÁC MINH')} <b>Liên hệ chưa xác minh:</b> "
-                        f"{_linkify_inline_refs_rl(clean(ul.get('text', '')), code_to_url)} {r_h}",
+                        f"{_badge_rl('CẦN XÁC MINH')} <b>Liên hệ chưa xác minh:</b> {ul_body}",
                         st_body,
                     )
                 )
@@ -1301,7 +1528,7 @@ def render_classified_dossier_pdf(
             canvas.setFont(sans, 7.5)
             canvas.setFillColor(MUTED)
             canvas.drawString(13 * mm, h - 10.5 * mm, DOCUMENT_LABEL)
-            canvas.drawRightString(w - 13 * mm, h - 10.5 * mm, case_subject[:55])
+            canvas.drawRightString(w - 13 * mm, h - 10.5 * mm, _truncate_word_boundary(case_subject, 52))
             canvas.setStrokeColor(BORDER)
             canvas.setLineWidth(0.5)
             canvas.line(13 * mm, h - 12.5 * mm, w - 13 * mm, h - 12.5 * mm)
@@ -1329,8 +1556,9 @@ def render_case_dossier_html(
     url_to_code: dict[str, str],
     redact: bool = False,
     verified_only: bool = False,
+    for_pdf: bool = False,
 ) -> str:
-    """Render a self-contained A4 Print-Ready HTML Case-File (Chuyên án 0 → 9) with badge pills & @page numbering."""
+    """Render a self-contained A4 Print-Ready HTML Case-File (Chuyên án 0 → 9) with KPI strip, badge pills & @page numbering."""
     clean = redact_pii if redact else (lambda x: str(x or ""))
     esc = lambda x: html_lib.escape(clean(x))
     tz_vn = timezone(timedelta(hours=7))
@@ -1358,17 +1586,56 @@ def render_case_dossier_html(
         return " ".join(out)
 
     def _linkify_html(txt: str) -> str:
-        return re.sub(r"\[(SRC-\d+)\]", lambda m: _refs_html([m.group(1)]), esc(txt))
+        def _repl(match: re.Match[str]) -> str:
+            parts = [p.strip().upper() for p in match.group(1).split(",") if p.strip()]
+            return _refs_html(parts) or match.group(0)
+
+        return re.sub(r"\[(SRC-\d+(?:\s*,\s*SRC-\d+)*)\]", _repl, esc(txt), flags=re.IGNORECASE)
+
+    def _text_with_refs_html(txt: str, refs: list[str]) -> str:
+        existing = {m.upper() for m in re.findall(r"SRC-\d+", txt or "", flags=re.IGNORECASE)}
+        missing = [r for r in (refs or []) if str(r or "").strip().upper().strip("[]") not in existing]
+        rendered = _linkify_html(txt)
+        extra = _refs_html(missing)
+        return f"{rendered} {extra}".strip() if extra else rendered
+
+    # 0.5. KPI Strip (4 high-signal cards, AI-extracted or deterministically derived)
+    raw_kpis = [k for k in (brief.get("kpi_cards") or []) if isinstance(k, dict) and k.get("value")]
+    if len(raw_kpis) < 4:
+        filtered_cnt = sum(
+            1 for it in dossier_items if not _is_personal_contact_item(it.get("field_key", ""), it.get("field_value", ""))
+        )
+        defaults = [
+            {"value": f"{len(registry)} nguồn", "label": "Nguồn công khai sơ cấp đã đối chiếu"},
+            {"value": f"{filtered_cnt} hồ sơ", "label": "Mục dữ kiện xác thực đã ghim"},
+            {"value": f"{len(brief.get('personnel_map') or [])} đối tượng", "label": "Nhân vật & tổ chức trong bản đồ"},
+            {"value": f"{len(brief.get('reconciliation_metrics') or [])} chỉ số", "label": "Mốc số liệu / hợp đồng đối chiếu"},
+        ]
+        if not raw_kpis:
+            raw_kpis = defaults
+        else:
+            existing_lbls = {str(x.get("label", "")).lower() for x in raw_kpis}
+            for d in defaults:
+                if len(raw_kpis) >= 4:
+                    break
+                if d["label"].lower() not in existing_lbls:
+                    raw_kpis.append(d)
+    kpi_tds = "".join(
+        f"<td class='kpi-cell'><div class='kpi-val'>{esc(k.get('value', ''))}</div>"
+        f"<div class='kpi-lbl'>{_linkify_html(k.get('label', ''))}</div></td>"
+        for k in raw_kpis[:4]
+    )
+    kpi_html = f"<table class='kpi-table'><tr>{kpi_tds}</tr></table>" if kpi_tds else ""
 
     # 1. Quick summary
     q_items = brief.get("quick_summary") or []
     summary_li = "".join(
-        f"<li>{_badge_html(q.get('label', 'SỰ THẬT'))} {_linkify_html(q.get('text', ''))} {_refs_html(q.get('source_refs') or [])}</li>"
+        f"<li>{_badge_html(q.get('label', 'SỰ THẬT'))} {_text_with_refs_html(q.get('text', ''), q.get('source_refs') or [])}</li>"
         for q in q_items[:7]
         if isinstance(q, dict)
     )
 
-    # 2. Personnel
+    # 2. Personnel (no forced page-break — flows naturally under Section 1)
     p_html = ""
     personnel = brief.get("personnel_map") or []
     if personnel:
@@ -1376,7 +1643,7 @@ def render_case_dossier_html(
         for r in personnel:
             if isinstance(r, dict):
                 grouped.setdefault(str(r.get("group") or "Nhân vật & tổ chức liên quan"), []).append(r)
-        parts = ['<div class="page-break"></div><h2 class="sec-head">2. Bản đồ nhân vật và tổ chức liên quan</h2>']
+        parts = ['<h2 class="sec-head" style="margin-top:12px;">2. Bản đồ nhân vật và tổ chức liên quan</h2>']
         for grp, rows in grouped.items():
             trs = "".join(
                 f"<tr><td><strong>{esc(r.get('name', ''))}</strong></td><td>{esc(r.get('role', ''))}</td>"
@@ -1386,8 +1653,8 @@ def render_case_dossier_html(
             )
             parts.append(
                 f"<h3 class='subhead'>{esc(grp)}</h3><table class='data-table'><thead><tr>"
-                f"<th style='width:15%'>Tên</th><th style='width:17%'>Vai trò</th><th style='width:12%'>Giai đoạn</th>"
-                f"<th style='width:27%'>Hành vi / sự kiện chính</th><th style='width:19%'>Tình trạng pháp lý</th><th style='width:10%'>Nguồn</th>"
+                f"<th style='width:16%'>Tên</th><th style='width:16%'>Vai trò</th><th style='width:12%'>Giai đoạn</th>"
+                f"<th style='width:29%'>Hành vi / sự kiện chính</th><th style='width:17%'>Tình trạng pháp lý</th><th style='width:10%'>Nguồn</th>"
                 f"</tr></thead><tbody>{trs}</tbody></table>"
             )
         p_html = "".join(parts)
@@ -1409,34 +1676,48 @@ def render_case_dossier_html(
             parts.append(
                 f"<h3 class='subhead'>{esc(ph.get('phase_title', ''))}</h3>"
                 + (f"<p class='phase-desc'>{esc(ph.get('summary', ''))}</p>" if ph.get("summary") else "")
-                + f"<table class='data-table'><thead><tr><th style='width:15%'>Ngày / Mốc</th><th style='width:52%'>Sự kiện</th>"
-                f"<th style='width:22%'>Nhân vật / Tổ chức</th><th style='width:11%'>Nguồn</th></tr></thead><tbody>{trs}</tbody></table>"
+                + f"<table class='data-table'><thead><tr><th style='width:14%'>Ngày / Mốc</th><th style='width:54%'>Sự kiện</th>"
+                f"<th style='width:22%'>Nhân vật / Tổ chức</th><th style='width:10%'>Nguồn</th></tr></thead><tbody>{trs}</tbody></table>"
             )
         t_html = "".join(parts)
 
-    # 4. Mechanisms
+    # 4. Mechanisms (table-backed layout for 100% crisp alignment in both WeasyPrint & Chromium)
     m_html = ""
     mechanisms = brief.get("mechanisms") or []
     if mechanisms:
         cards = []
-        for idx, m in enumerate(mechanisms[:6], 1):
+        for idx, m in enumerate(mechanisms[:8], 1):
             if not isinstance(m, dict):
                 continue
             cards.append(
                 f"<div class='mech-card'><div class='mech-head'><span class='mech-num'>{esc(m.get('code') or f'4.{idx}')}</span> "
                 f"<span>{esc(m.get('title', ''))}</span> {_badge_html(m.get('label', 'SỰ THẬT'))}</div>"
-                f"<dl class='mech-dl'>"
-                f"<dt>Mô tả</dt><dd>{_linkify_html(m.get('description', ''))}</dd>"
-                f"<dt>Cách vận hành</dt><dd>{_linkify_html(m.get('operation', ''))}</dd>"
-                f"<dt>Số liệu</dt><dd><strong>{_linkify_html(m.get('metrics', ''))}</strong></dd>"
-                f"<dt>Nhân vật liên quan</dt><dd>{esc(m.get('actors', ''))}</dd>"
-                f"<dt>Nguồn</dt><dd>{_refs_html(m.get('source_refs') or []) or '—'}</dd>"
-                f"</dl></div>"
+                f"<table class='mech-tbl'>"
+                f"<tr><td class='mk'>Mô tả</td><td>{_linkify_html(m.get('description', ''))}</td></tr>"
+                f"<tr><td class='mk'>Cách vận hành</td><td>{_linkify_html(m.get('operation', ''))}</td></tr>"
+                f"<tr><td class='mk'>Số liệu</td><td><strong>{_linkify_html(m.get('metrics', ''))}</strong></td></tr>"
+                f"<tr><td class='mk'>Nhân vật liên quan</td><td>{esc(m.get('actors', ''))}</td></tr>"
+                f"<tr><td class='mk'>Nguồn</td><td>{_refs_html(m.get('source_refs') or []) or '—'}</td></tr>"
+                f"</table></div>"
             )
         m_html = f'<h2 class="sec-head">4. Các cơ chế và vấn đề trọng yếu</h2>{"".join(cards)}'
 
-    # 5. Reconciliation metrics
-    metrics = brief.get("reconciliation_metrics") or []
+    # 5. Reconciliation metrics (guarantee verified_only claims are preserved when requested)
+    metrics = list(brief.get("reconciliation_metrics") or [])
+    if verified_only and not metrics:
+        for vc in _extract_verified_claims(snapshot, dossier_items, verified_only=True)[:25]:
+            if _is_personal_contact_item(vc.get("key", ""), str(vc.get("value", ""))):
+                continue
+            code = url_to_code.get(str(vc.get("source_url") or "").strip().rstrip("/").lower(), "")
+            metrics.append(
+                {
+                    "metric": f"{vc['entity']} — {vc['key']}",
+                    "period": "Theo nguồn",
+                    "value": vc["value"],
+                    "scope": "Dữ kiện đã kiểm chứng",
+                    "source_refs": [code] if code else [],
+                }
+            )
     f_html = ""
     if metrics:
         trs = "".join(
@@ -1449,7 +1730,7 @@ def render_case_dossier_html(
         f_html = (
             '<h2 class="sec-head">5. Bảng số liệu và dữ kiện đối chiếu theo mốc</h2>'
             '<table class="data-table"><thead><tr><th style="width:23%">Chỉ số / Hạng mục</th><th style="width:13%">Mốc</th>'
-            '<th style="width:27%">Giá trị</th><th style="width:25%">Phạm vi / Ghi chú</th><th style="width:12%">Nguồn</th></tr></thead>'
+            '<th style="width:27%">Giá trị</th><th style="width:26%">Phạm vi / Ghi chú</th><th style="width:11%">Nguồn</th></tr></thead>'
             f"<tbody>{trs}</tbody></table>"
         )
 
@@ -1458,17 +1739,32 @@ def render_case_dossier_html(
     tp_html = ""
     if isinstance(tp, dict) and tp.get("has_target"):
         conf_li = "".join(
-            f"<li>{_badge_html('SỰ THẬT')} {_linkify_html(c.get('text', ''))} {_refs_html(c.get('source_refs') or [])}</li>"
+            f"<li>{_badge_html('SỰ THẬT')} {_text_with_refs_html(c.get('text', ''), c.get('source_refs') or [])}</li>"
             for c in (tp.get("confirmed_facts") or [])
             if isinstance(c, dict)
         )
         unpr_li = "".join(f"<li>{_badge_html('CẦN XÁC MINH')} {esc(u)}</li>" for u in (tp.get("unproven_items") or []))
         unv_boxes = "".join(
             f"<div class='note-box'>{_badge_html('CẦN XÁC MINH')} <strong>Liên hệ chưa xác minh:</strong> "
-            f"{_linkify_html(u.get('text', ''))} {_refs_html(u.get('source_refs') or [])}</div>"
+            f"{_text_with_refs_html(u.get('text', ''), u.get('source_refs') or [])}</div>"
             for u in (tp.get("unverified_leads") or [])
             if isinstance(u, dict)
         )
+        homonyms = [h for h in (tp.get("homonyms") or []) if isinstance(h, dict) and h.get("name")]
+        hom_html = ""
+        if homonyms:
+            h_trs = "".join(
+                f"<tr><td><strong>{esc(h.get('name', ''))}</strong></td>"
+                f"<td>{_linkify_html(h.get('reason', ''))}</td>"
+                f"<td class='nowrap'><span class='badge b-verify'>{esc(h.get('status', 'ĐÃ LOẠI TRỪ'))}</span></td></tr>"
+                for h in homonyms
+            )
+            hom_html = (
+                "<h3 class='subhead'>Tách bạch đối tượng trùng tên (đã loại trừ)</h3>"
+                "<table class='data-table'><thead><tr><th style='width:28%'>Đối tượng trùng tên</th>"
+                "<th style='width:58%'>Dấu hiệu nhận diện &amp; Lý do loại trừ</th><th style='width:14%'>Trạng thái</th></tr></thead>"
+                f"<tbody>{h_trs}</tbody></table>"
+            )
         tp_html = (
             f'<h2 class="sec-head">6. Hồ sơ đối tượng trọng tâm: {esc(tp.get("name") or snapshot.workspace.name)}</h2>'
             + (
@@ -1485,6 +1781,7 @@ def render_case_dossier_html(
                 if tp.get("disambiguation_note")
                 else ""
             )
+            + hom_html
             + unv_boxes
         )
 
@@ -1524,6 +1821,14 @@ def render_case_dossier_html(
         for r in registry
     )
 
+    toolbar_html = "" if for_pdf else '<div class="toolbar"><button class="btn" onclick="window.print()">In / Lưu PDF A4 (Ctrl+P)</button></div>'
+    screen_css = (
+        "body { background: #FFFFFF; padding: 0; } .doc-wrap { box-shadow: none; padding: 0; max-width: none; }"
+        if for_pdf
+        else "body { background: #E2E8F0; padding: 18px 0; } .doc-wrap { max-width: 210mm; margin: 0 auto; background: #FFFFFF; padding: 15mm 12mm; box-shadow: 0 2px 14px rgba(15,23,42,0.12); }"
+    )
+    short_hdr_title = _truncate_word_boundary(brief.get("case_subject") or snapshot.workspace.name, 50).replace('"', "'")
+
     return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -1532,84 +1837,106 @@ def render_case_dossier_html(
 <style>
   @page {{
     size: A4 portrait;
-    margin: 15mm 12mm 15mm 12mm;
-    @top-left {{ content: "{DOCUMENT_LABEL}"; font-family: "Segoe UI", Arial, sans-serif; font-size: 7.5pt; color: #5C6B7A; }}
-    @top-right {{ content: "Dupin OSINT · {file_no}"; font-family: "Segoe UI", Arial, sans-serif; font-size: 7.5pt; color: #5C6B7A; }}
-    @bottom-left {{ content: "Mã hồ sơ: {file_no}"; font-family: "Segoe UI", Arial, sans-serif; font-size: 7.5pt; color: #5C6B7A; }}
-    @bottom-right {{ content: "Trang " counter(page) " / " counter(pages); font-family: "Segoe UI", Arial, sans-serif; font-size: 7.5pt; font-weight: 600; color: #1E3A5F; }}
+    margin: 14.5mm 11.5mm 14.5mm 11.5mm;
+    @top-left {{ content: "{DOCUMENT_LABEL}"; font-family: "DejaVu Sans", "Liberation Sans", "Segoe UI", Arial, sans-serif; font-size: 7.3pt; color: #5C6B7A; }}
+    @top-right {{ content: "{short_hdr_title}"; font-family: "DejaVu Sans", "Liberation Sans", "Segoe UI", Arial, sans-serif; font-size: 7.3pt; color: #5C6B7A; }}
+    @bottom-left {{ content: "Mã hồ sơ: {file_no} · Dupin OSINT"; font-family: "DejaVu Sans", "Liberation Sans", "Segoe UI", Arial, sans-serif; font-size: 7.3pt; color: #5C6B7A; }}
+    @bottom-right {{ content: "Trang " counter(page) " / " counter(pages); font-family: "DejaVu Sans", "Liberation Sans", "Segoe UI", Arial, sans-serif; font-size: 7.3pt; font-weight: 700; color: #1E3A5F; }}
   }}
   @page :first {{ @top-left {{ content: none; }} @top-right {{ content: none; }} }}
   * {{ box-sizing: border-box; }}
-  body {{ font-family: "Segoe UI", "Inter", Arial, sans-serif; font-size: 9.2pt; line-height: 1.48; color: #1A202C; margin: 0; background: #E2E8F0; padding: 18px 0; }}
-  .doc-wrap {{ max-width: 210mm; margin: 0 auto; background: #FFFFFF; padding: 16mm 13mm; box-shadow: 0 2px 14px rgba(15,23,42,0.12); }}
+  body {{ font-family: "Segoe UI", "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 8.5pt; line-height: 1.40; color: #1A202C; margin: 0; font-variant-numeric: tabular-nums; }}
+  {screen_css}
   .toolbar {{ display: flex; justify-content: flex-end; margin-bottom: 10px; }}
   .btn {{ background: #1E3A5F; color: #FFFFFF; border: none; padding: 6px 14px; font-size: 12px; border-radius: 3px; cursor: pointer; font-weight: 600; }}
-  .cover-banner {{ border-top: 4px solid #1E3A5F; border-bottom: 1px solid #CBD5E1; padding: 10px 0 8px 0; margin-bottom: 10px; }}
-  .doc-label {{ font-size: 8pt; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9B2C2C; margin-bottom: 3px; }}
-  h1.case-title {{ font-size: 16pt; line-height: 1.25; color: #1E3A5F; margin: 0 0 8px 0; }}
-  .meta-grid {{ width: 100%; border-collapse: collapse; font-size: 8.4pt; }}
-  .meta-grid td {{ padding: 4px 8px; border: 1px solid #E2E8F0; background: #F8FAFC; }}
-  .meta-grid td.k {{ font-weight: 600; color: #1E3A5F; width: 18%; background: #F1F5F9; }}
-  .legend-bar {{ display: flex; gap: 14px; flex-wrap: wrap; font-size: 8pt; color: #475569; background: #F8FAFC; border: 1px solid #E2E8F0; padding: 5px 10px; margin: 8px 0 10px 0; border-radius: 3px; }}
-  h2.sec-head {{ font-size: 11.2pt; color: #1E3A5F; border-bottom: 1.5px solid #1E3A5F; padding-bottom: 3px; margin: 14px 0 7px 0; page-break-after: avoid; }}
-  h3.subhead {{ font-size: 9.5pt; color: #1E3A5F; margin: 10px 0 4px 0; page-break-after: avoid; }}
-  p.phase-desc {{ margin: 0 0 5px 0; color: #334155; font-size: 8.6pt; page-break-after: avoid; }}
-  .exec-list {{ margin: 6px 0 0 0; padding-left: 16px; }}
-  .exec-list li {{ margin-bottom: 6px; text-align: justify; }}
+  .cover-banner {{ border-top: 3.5px solid #1E3A5F; border-bottom: 1px solid #CBD5E1; padding: 8px 0 7px 0; margin-bottom: 7px; }}
+  .cover-head {{ display: flex; align-items: center; gap: 9px; margin-bottom: 5px; }}
+  .cover-crest {{ width: 32px; height: 32px; flex-shrink: 0; }}
+  .doc-label {{ font-size: 7.5pt; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #9B2C2C; margin-bottom: 2px; }}
+  h1.case-title {{ font-size: 14.2pt; line-height: 1.22; color: #1E3A5F; margin: 0; font-weight: 700; }}
+  .meta-grid {{ width: 100%; border-collapse: collapse; font-size: 8pt; }}
+  .meta-grid td {{ padding: 3.2px 6px; border: 1px solid #E2E8F0; background: #F8FAFC; }}
+  .meta-grid td.k {{ font-weight: 700; color: #1E3A5F; width: 18%; background: #F1F5F9; }}
+  .kpi-table {{ width: 100%; border-collapse: separate; border-spacing: 5px 0; margin: 5px -5px 6px -5px; table-layout: fixed; }}
+  .kpi-cell {{ border: 1px solid #CBD5E1; border-top: 2.5px solid #1E3A5F; background: #F8FAFC; padding: 4.5px 6px; vertical-align: top; }}
+  .kpi-val {{ font-size: 10.6pt; font-weight: 700; color: #1E3A5F; line-height: 1.18; }}
+  .kpi-lbl {{ font-size: 7.1pt; color: #475569; margin-top: 2px; line-height: 1.28; }}
+  .legend-bar {{ font-size: 7.6pt; color: #475569; background: #F8FAFC; border: 1px solid #E2E8F0; padding: 4px 8px; margin: 5px 0 7px 0; }}
+  .legend-bar span {{ margin-right: 10px; }}
+  h2.sec-head {{ font-size: 10.6pt; color: #1E3A5F; border-bottom: 1.5px solid #1E3A5F; padding-bottom: 2.5px; margin: 12px 0 6px 0; page-break-after: avoid; break-after: avoid; }}
+  h3.subhead {{ font-size: 9pt; color: #1E3A5F; margin: 8px 0 4px 0; page-break-after: avoid; break-after: avoid; }}
+  p.phase-desc {{ margin: 0 0 4px 0; color: #334155; font-size: 8.1pt; page-break-after: avoid; break-after: avoid; }}
+  .exec-list {{ margin: 4px 0 0 0; padding-left: 15px; }}
+  .exec-list li {{ margin-bottom: 3.8px; text-align: justify; font-size: 8.2pt; line-height: 1.36; }}
   .page-break {{ page-break-before: always; break-before: page; }}
-  .badge {{ display: inline-block; font-size: 7.2pt; font-weight: 700; padding: 1px 5px; border-radius: 3px; vertical-align: middle; margin-right: 3px; white-space: nowrap; }}
+  .badge {{ display: inline-block; font-size: 6.9pt; font-weight: 700; padding: 1px 4.5px; border-radius: 3px; vertical-align: middle; margin-right: 2.5px; white-space: nowrap; }}
   .b-fact {{ background: #E6F4EA; color: #1E6B3A; border: 1px solid #B7DFC5; }}
   .b-infer {{ background: #FEF7E0; color: #8A5300; border: 1px solid #F5D88A; }}
   .b-verify {{ background: #FCE8E6; color: #9B2C2C; border: 1px solid #F3B7B1; }}
-  a.src-ref {{ color: #1E3A5F; font-weight: 600; font-size: 8pt; text-decoration: none; white-space: nowrap; }}
-  table.data-table {{ width: 100%; border-collapse: collapse; margin: 3px 0 8px 0; font-size: 8.2pt; }}
+  a.src-ref {{ color: #1E3A5F; font-weight: 700; font-size: 7.5pt; text-decoration: none; white-space: nowrap; }}
+  table.data-table {{ width: 100%; border-collapse: collapse; margin: 3px 0 8px 0; font-size: 7.8pt; }}
   table.data-table thead {{ display: table-header-group; }}
-  table.data-table tr {{ break-inside: avoid; }}
-  table.data-table th {{ background: #1E3A5F; color: #FFFFFF; font-weight: 600; text-align: left; padding: 4px 6px; border: 1px solid #1E3A5F; font-size: 7.8pt; }}
-  table.data-table td {{ padding: 4px 6px; border: 1px solid #CBD5E1; vertical-align: top; }}
+  table.data-table tr {{ break-inside: avoid; page-break-inside: avoid; }}
+  table.data-table th {{ background: #1E3A5F; color: #FFFFFF; font-weight: 600; text-align: left; padding: 3.8px 5px; border: 1px solid #1E3A5F; font-size: 7.5pt; }}
+  table.data-table td {{ padding: 3.5px 5px; border: 1px solid #CBD5E1; vertical-align: top; }}
   table.data-table tbody tr:nth-child(even) {{ background: #F8FAFC; }}
   .nowrap {{ white-space: nowrap; }}
-  .col-date {{ font-weight: 600; color: #1E3A5F; }}
-  .mech-card {{ border: 1px solid #CBD5E1; border-left: 3.5px solid #1E3A5F; border-radius: 3px; padding: 7px 10px; margin-bottom: 8px; break-inside: avoid; }}
-  .mech-head {{ font-weight: 700; font-size: 9.4pt; color: #1E3A5F; margin-bottom: 5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
-  .mech-num {{ background: #1E3A5F; color: #FFFFFF; padding: 1px 6px; border-radius: 2px; font-size: 8pt; }}
-  dl.mech-dl {{ margin: 0; display: grid; grid-template-columns: 115px 1fr; gap: 4px 10px; font-size: 8.4pt; }}
-  dl.mech-dl dt {{ font-weight: 600; color: #475569; }}
-  dl.mech-dl dd {{ margin: 0; }}
-  .profile-box {{ background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 3px; padding: 7px 10px; margin-bottom: 7px; font-size: 8.6pt; }}
-  .two-col-table {{ width: 100%; border-collapse: collapse; margin: 6px 0 8px 0; font-size: 8.3pt; }}
-  .two-col-table th {{ width: 50%; padding: 5px 8px; text-align: left; border: 1px solid #CBD5E1; }}
+  .col-date {{ font-weight: 700; color: #1E3A5F; }}
+  .mech-card {{ border: 1px solid #CBD5E1; border-left: 3.5px solid #1E3A5F; padding: 6.5px 9px; margin-bottom: 7px; break-inside: avoid; page-break-inside: avoid; }}
+  .mech-head {{ font-weight: 700; font-size: 9pt; color: #1E3A5F; margin-bottom: 4px; }}
+  .mech-num {{ background: #1E3A5F; color: #FFFFFF; padding: 1px 5.5px; border-radius: 2px; font-size: 7.8pt; margin-right: 4px; }}
+  table.mech-tbl {{ width: 100%; border-collapse: collapse; font-size: 8pt; }}
+  table.mech-tbl td {{ padding: 2px 4px 2px 0; vertical-align: top; }}
+  table.mech-tbl td.mk {{ width: 108px; font-weight: 700; color: #475569; white-space: nowrap; }}
+  .profile-box {{ background: #F8FAFC; border: 1px solid #CBD5E1; padding: 6.5px 9px; margin-bottom: 6px; font-size: 8.2pt; break-inside: avoid; }}
+  .two-col-table {{ width: 100%; border-collapse: collapse; margin: 5px 0 7px 0; font-size: 8pt; }}
+  .two-col-table th {{ width: 50%; padding: 4.5px 7px; text-align: left; border: 1px solid #CBD5E1; }}
   .two-col-table th.ok-h {{ background: #E6F4EA; color: #1E6B3A; }}
   .two-col-table th.no-h {{ background: #FCE8E6; color: #9B2C2C; }}
-  .two-col-table td {{ vertical-align: top; padding: 6px 8px; border: 1px solid #CBD5E1; }}
-  .two-col-table ul {{ margin: 0; padding-left: 15px; }}
-  .two-col-table li {{ margin-bottom: 5px; }}
-  .note-box {{ border: 1px solid #E2E8F0; border-left: 3px solid #9B2C2C; background: #FFFDFB; padding: 6px 9px; margin-top: 6px; font-size: 8.4pt; }}
-  .assess-lbl {{ font-weight: 700; color: #1E3A5F; margin-top: 3px; font-size: 8.2pt; }}
-  .url-cell {{ word-break: break-all; font-size: 7.4pt; }}
+  .two-col-table td {{ vertical-align: top; padding: 5.5px 7px; border: 1px solid #CBD5E1; }}
+  .two-col-table ul {{ margin: 0; padding-left: 14px; }}
+  .two-col-table li {{ margin-bottom: 4px; }}
+  .note-box {{ border: 1px solid #E2E8F0; border-left: 3px solid #9B2C2C; background: #FFFDFB; padding: 5.5px 8px; margin-top: 5px; font-size: 8.1pt; break-inside: avoid; }}
+  .assess-lbl {{ font-weight: 700; color: #1E3A5F; margin-top: 2.5px; font-size: 7.9pt; }}
+  .url-cell {{ word-break: break-all; font-size: 7.1pt; }}
   .url-cell a {{ color: #1E3A5F; text-decoration: none; }}
   @media print {{ .toolbar {{ display: none; }} body {{ background: #FFFFFF; padding: 0; }} .doc-wrap {{ box-shadow: none; padding: 0; max-width: none; }} }}
 </style>
 </head>
 <body>
 <div class="doc-wrap">
-  <div class="toolbar"><button class="btn" onclick="window.print()">In / Lưu PDF A4 (Ctrl+P)</button></div>
+  {toolbar_html}
   <div class="cover-banner">
-    <div class="doc-label">{DOCUMENT_LABEL}</div>
-    <h1 class="case-title">HỒ SƠ CHUYÊN ÁN: {case_subject}</h1>
+    <div class="cover-head">
+      <svg class="cover-crest" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="#1E3A5F"/>
+        <rect x="3" y="3" width="58" height="58" rx="15" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.5"/>
+        <path d="M19 16.5V47.5M19 16.5H31.5C40.6 16.5 47 22.8 47 32C47 41.2 40.6 47.5 31.5 47.5H19" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M42.8 43.2L49.5 49.8" stroke="#7DD3FC" stroke-width="4" stroke-linecap="round"/>
+        <path d="M27.5 26L36.5 32L27.5 38" stroke="#BAE6FD" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="27.5" cy="26" r="2.7" fill="#E0F2FE"/>
+        <circle cx="27.5" cy="38" r="2.7" fill="#E0F2FE"/>
+        <circle cx="36.5" cy="32" r="3.4" fill="#FFFFFF"/>
+      </svg>
+      <div>
+        <div class="doc-label">{DOCUMENT_LABEL}</div>
+        <h1 class="case-title">HỒ SƠ CHUYÊN ÁN: {case_subject}</h1>
+      </div>
+    </div>
     <table class="meta-grid">
       <tr><td class="k">Mã hồ sơ</td><td>{file_no}</td><td class="k">Ngày lập</td><td>{now_vn.strftime("%d/%m/%Y %H:%M UTC+7")}</td></tr>
       <tr><td class="k">Phạm vi dữ liệu</td><td>Chỉ nguồn công khai (Public OSINT){" · Đã che PII" if redact else ""}</td><td class="k">Số nguồn dẫn</td><td>{len(registry)} nguồn · {esc(brief.get("_ai_engine", "Dupin"))}</td></tr>
       <tr><td class="k">Độ tin cậy</td><td colspan="3">{esc(brief.get("confidence_rating", "Cao — xác thực đa nguồn"))}</td></tr>
     </table>
   </div>
+  {kpi_html}
   <div class="legend-bar">
     <strong>Quy ước nhãn:</strong>
     <span>{_badge_html("SỰ THẬT")} Có nguồn trực tiếp</span>
-    <span>{_badge_html("SUY LUẬN")} Rút ra từ dữ kiện, có nêu căn cứ số liệu/văn bản</span>
+    <span>{_badge_html("SUY LUẬN")} Có căn cứ số liệu/văn bản</span>
     <span>{_badge_html("CẦN XÁC MINH")} Chưa đủ căn cứ kết luận</span>
   </div>
-  <h2 class="sec-head" style="margin-top:8px;">1. Kết luận nhanh</h2>
+  <h2 class="sec-head" style="margin-top:6px;">1. Kết luận nhanh</h2>
   <ul class="exec-list">{summary_li}</ul>
   {p_html}
   {t_html}
@@ -1618,7 +1945,7 @@ def render_case_dossier_html(
   {tp_html}
   {a_html}
   {r_html}
-  <h2 class="sec-head">9. Phụ lục nguồn dẫn chứng ({len(registry)} nguồn)</h2>
+  <h2 class="sec-head" style="margin-top:14px;">9. Phụ lục nguồn dẫn chứng ({len(registry)} nguồn)</h2>
   <table class="data-table">
     <thead><tr><th style="width:9%">Mã</th><th style="width:36%">Tiêu đề tóm lược</th><th style="width:17%">Cơ quan / Báo</th><th style="width:38%">URL</th></tr></thead>
     <tbody>{src_trs or "<tr><td colspan='4'>Chưa có URL nguồn công khai.</td></tr>"}</tbody>

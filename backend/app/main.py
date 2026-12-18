@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime, timezone
 import io
 import json
 from pathlib import Path
 from typing import Any, Optional
 
 import networkx as nx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -50,6 +51,7 @@ from app.core.normalizer import (
     normalize_org_or_location,
     normalize_text,
     phonetic_vietnamese_key,
+    strip_vietnamese_accents,
 )
 from app.core.schemas import (
     Edge,
@@ -62,7 +64,7 @@ from app.core.schemas import (
     WorkspaceCreate,
 )
 from app.evaluation.benchmark_thesis import run_thesis_benchmark
-from app.mcp_server import handle_mcp_request, run_reader_and_critic_pipeline
+from app.mcp_server import get_recent_mcp_activity, handle_mcp_request, run_reader_and_critic_pipeline
 from app.plugins.registry import PluginRegistry
 from app.ui_workbench import WORKBENCH_HTML
 
@@ -458,6 +460,47 @@ def update_edge_status(edge_id: str, payload: EdgeStatusUpdate) -> Edge:
     return edge
 
 
+class EdgePatchRequest(BaseModel):
+    status: Optional[str] = None
+    confidence: Optional[float] = None
+    evidence_quote: Optional[str] = None
+    source_url: Optional[str] = None
+
+
+@app.patch("/api/edges/{edge_id}", response_model=Edge)
+def patch_edge_endpoint(edge_id: str, payload: EdgePatchRequest) -> Edge:
+    from app.core.live_events import live_event_hub
+
+    edge = store.update_edge(
+        edge_id,
+        status=payload.status,
+        confidence=payload.confidence,
+        evidence_quote=payload.evidence_quote,
+        source_url=payload.source_url,
+    )
+    if not edge:
+        raise HTTPException(status_code=404, detail="Edge not found")
+    live_event_hub.publish(
+        "graph_updated",
+        {"workspace_id": edge.workspace_id, "edge_id": edge.id, "status": edge.status},
+        workspace_id=edge.workspace_id,
+    )
+    return edge
+
+
+@app.get("/api/workspaces/{workspace_id}/graph/intelligence")
+def workspace_graph_intelligence(
+    workspace_id: str,
+    scope: str = Query("workspace"),
+    top_k_links: int = Query(12, ge=1, le=40),
+) -> dict[str, Any]:
+    from app.core.graph_analytics import build_agent_graph_intelligence
+
+    if not store.get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return build_agent_graph_intelligence(store, workspace_id, scope=scope, top_k_links=top_k_links)
+
+
 @app.delete("/api/nodes/{node_id}")
 def delete_node_endpoint(node_id: str) -> dict[str, Any]:
     if not store.delete_node(node_id):
@@ -665,6 +708,14 @@ def list_playbooks() -> list[InvestigationPlaybook]:
 @app.post("/api/playbooks", response_model=InvestigationPlaybook, status_code=201)
 def register_custom_playbook(payload: InvestigationPlaybook) -> InvestigationPlaybook:
     return playbook_registry.register_playbook(payload)
+
+
+@app.get("/api/playbooks/{playbook_id}", response_model=InvestigationPlaybook)
+def get_playbook_detail(playbook_id: str) -> InvestigationPlaybook:
+    pb = playbook_registry.get_playbook_or_none(playbook_id)
+    if not pb:
+        raise HTTPException(status_code=404, detail="Playbook not found")
+    return pb
 
 
 @app.get("/api/workspaces/{workspace_id}/messages")
@@ -988,11 +1039,64 @@ def export_graph_csv(
     return buf.getvalue()
 
 
+class PluginToggleRequest(BaseModel):
+    enabled: bool = True
+
+
+class PluginRunRequest(BaseModel):
+    query: str = Field(..., min_length=1)
+    event_type: str = ""
+    workspace_id: str = ""
+    target_terms: list[str] = Field(default_factory=list)
+
+
+class EvidenceArchiveRequest(BaseModel):
+    url: str = Field(..., min_length=4)
+    title: str = ""
+    content: Optional[str] = None
+
+
 @app.get("/api/plugins")
 async def list_plugins() -> dict[str, Any]:
-    """List built-in and community OSINT plugins with live readiness health."""
+    """List built-in and community OSINT plugins with live readiness health and enabled status."""
     items = await plugin_registry.list_with_health({"db_path": store.db_path})
     return {"plugins": items}
+
+
+@app.patch("/api/plugins/{plugin_id}")
+def toggle_plugin_state(plugin_id: str, payload: PluginToggleRequest) -> dict[str, Any]:
+    if not plugin_registry.set_plugin_enabled(store.db_path, plugin_id, payload.enabled):
+        raise HTTPException(status_code=404, detail="Plugin not found")
+    return {"plugin_id": plugin_id, "enabled": bool(payload.enabled)}
+
+
+@app.post("/api/plugins/{plugin_id}/run")
+async def run_plugin_direct(plugin_id: str, payload: PluginRunRequest) -> dict[str, Any]:
+    res = await plugin_registry.run_plugin(
+        plugin_id,
+        payload.query,
+        context={
+            "db_path": store.db_path,
+            "workspace_id": payload.workspace_id,
+            "target_terms": payload.target_terms,
+        },
+        event_type=payload.event_type,
+    )
+    if not res.get("ok") and "Unknown plugin" in str(res.get("error") or ""):
+        raise HTTPException(status_code=404, detail=res["error"])
+    return res
+
+
+@app.get("/api/events/stream")
+async def stream_live_events(workspace_id: str = "") -> StreamingResponse:
+    """Real-time SSE channel pushing live MCP calls, dossier updates, graph changes, and vault snapshots."""
+    from app.core.live_events import live_event_hub
+
+    return StreamingResponse(
+        live_event_hub.stream(workspace_id=workspace_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/api/pipeline/architecture")
@@ -1084,7 +1188,7 @@ async def run_event_bus_endpoint(payload: EventBusRunRequest) -> dict[str, Any]:
     from app.plugins.base import OSINTEvent
 
     seeds = [OSINTEvent(**e) for e in payload.events]
-    bus = plugin_registry.create_event_bus()
+    bus = plugin_registry.create_event_bus(db_path=store.db_path)
     return await bus.run(
         seed_events=seeds,
         context={"target_name": payload.target_name, "target_hints": payload.target_hints},
@@ -1486,6 +1590,36 @@ def serve_frontend_asset(asset_path: str) -> FileResponse:
     return FileResponse(target)
 
 
+_FAVICON_MIME = {
+    "favicon.svg": "image/svg+xml",
+    "dupin-logo.svg": "image/svg+xml",
+    "favicon.ico": "image/x-icon",
+    "favicon-32x32.png": "image/png",
+    "apple-touch-icon.png": "image/png",
+}
+
+
+@app.get("/favicon.svg")
+@app.get("/favicon.ico")
+@app.get("/favicon-32x32.png")
+@app.get("/apple-touch-icon.png")
+@app.get("/dupin-logo.svg")
+def serve_public_icon(request: Request) -> FileResponse:
+    name = request.url.path.lstrip("/")
+    media = _FAVICON_MIME.get(name)
+    if not media:
+        raise HTTPException(status_code=404, detail="Icon not found")
+    for base in (FRONTEND_DIST_DIR, REPO_ROOT / "frontend" / "public"):
+        cand = (base / name).resolve()
+        if cand.is_file():
+            return FileResponse(
+                cand,
+                media_type=media,
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    raise HTTPException(status_code=404, detail="Icon not found")
+
+
 @app.get("/", response_class=HTMLResponse)
 def serve_workbench_ui() -> str:
     built_index = FRONTEND_DIST_DIR / "index.html"
@@ -1507,3 +1641,250 @@ async def evaluation_benchmark_endpoint() -> dict[str, Any]:
 @app.post("/api/mcp")
 async def mcp_http_endpoint(request: dict[str, Any]) -> dict[str, Any]:
     return await handle_mcp_request(request, store)
+
+
+@app.get("/api/mcp/activity")
+def mcp_activity_endpoint(workspace_id: Optional[str] = None, limit: int = 30) -> dict[str, Any]:
+    clamped = max(1, min(int(limit), 60))
+    return {
+        "events": get_recent_mcp_activity(workspace_id=workspace_id, limit=clamped),
+        "mcp_http_url": "http://127.0.0.1:8000/api/mcp",
+        "server_time": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/api/workspaces/{workspace_id}/exports")
+def list_workspace_exports_endpoint(workspace_id: str, matched_only: bool = False) -> dict[str, Any]:
+    snap = store.get_graph(workspace_id)
+    if not snap:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    export_dir = (store.db_path.parent / "exports").resolve()
+    if not export_dir.is_dir():
+        return {"exports": []}
+
+    import re as _re
+    from urllib.parse import quote as _url_quote
+
+    ws_ascii = strip_vietnamese_accents(snap.workspace.name or "").lower()
+    raw_tokens = [t for t in _re.split(r"[^a-z0-9]+", ws_ascii) if len(t) >= 3]
+    stop_tokens = {"chuyen", "ho", "so", "he", "thong", "tong", "hop", "dieu", "tra", "dupin", "case", "audit"}
+    sig_tokens = [t for t in raw_tokens if t not in stop_tokens][:6]
+
+    items: list[dict[str, Any]] = []
+    for p in export_dir.iterdir():
+        if not p.is_file() or p.suffix.lower() != ".pdf":
+            continue
+        st = p.stat()
+        fname_l = p.name.lower()
+        hits = sum(1 for tok in sig_tokens if tok in fname_l)
+        matched = hits >= min(2, len(sig_tokens)) if sig_tokens else False
+        if matched_only and not matched:
+            continue
+        enc_name = _url_quote(p.name, safe="")
+        items.append(
+            {
+                "filename": p.name,
+                "size_bytes": st.st_size,
+                "modified_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
+                "matched": matched,
+                "view_url": f"/api/exports/file/{enc_name}",
+                "download_url": f"/api/exports/file/{enc_name}?download=true",
+            }
+        )
+
+    items.sort(key=lambda x: (bool(x["matched"]), x["modified_at"]), reverse=True)
+    return {"exports": items[:30]}
+
+
+@app.get("/api/workspaces/{workspace_id}/cross-links")
+def list_workspace_cross_links_endpoint(workspace_id: str, limit: int = 25) -> dict[str, Any]:
+    snap = store.get_graph(workspace_id)
+    if not snap:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    links = store.find_cross_workspace_links(workspace_id, limit=limit)
+    return {"workspace_id": workspace_id, "count": len(links), "links": links}
+
+
+@app.get("/api/workspaces/{workspace_id}/evidence")
+def list_workspace_evidence_endpoint(workspace_id: str, limit: int = 100) -> dict[str, Any]:
+    from app.core.evidence_vault import EvidenceVault
+
+    if not store.get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    snaps = EvidenceVault(store.db_path).list_snapshots(workspace_id, limit=limit)
+    return {"workspace_id": workspace_id, "count": len(snaps), "snapshots": snaps}
+
+
+@app.post("/api/workspaces/{workspace_id}/evidence/archive")
+async def archive_workspace_evidence_endpoint(workspace_id: str, payload: EvidenceArchiveRequest) -> dict[str, Any]:
+    from app.core.evidence_vault import EvidenceVault
+
+    if not store.get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    vault = EvidenceVault(store.db_path)
+    if payload.content is not None and payload.content.strip():
+        snap = vault.archive_bytes(
+            workspace_id,
+            payload.url.strip(),
+            payload.content.encode("utf-8"),
+            mime_type="text/plain; charset=utf-8",
+            title=payload.title.strip() or payload.url.strip(),
+        )
+        return {"ok": True, "source": "inline_content", "snapshot": snap}
+    res = await vault.archive_url(workspace_id, payload.url.strip(), title=payload.title.strip())
+    if not res.get("ok"):
+        raise HTTPException(status_code=502, detail=str(res.get("error") or "Failed to archive public URL"))
+    return res
+
+
+@app.get("/api/evidence/file/{snapshot_id}")
+def serve_evidence_snapshot(snapshot_id: str, download: bool = False) -> FileResponse:
+    from app.core.evidence_vault import EvidenceVault
+
+    if not snapshot_id or "/" in snapshot_id or "\\" in snapshot_id or ".." in snapshot_id:
+        raise HTTPException(status_code=400, detail="Invalid snapshot ID")
+    resolved = EvidenceVault(store.db_path).resolve_snapshot_file(snapshot_id)
+    if not resolved:
+        raise HTTPException(status_code=404, detail="Evidence snapshot not found")
+    target, mime, fname = resolved
+    disp = "attachment" if download else "inline"
+    return FileResponse(
+        target,
+        media_type=mime,
+        headers={"Content-Disposition": f'{disp}; filename="{fname}"'},
+    )
+
+
+class NodeMergeRequest(BaseModel):
+    primary_node_id: str = Field(..., min_length=1)
+    merge_node_ids: list[str] = Field(..., min_length=1)
+
+
+class HypothesisUpsertRequest(BaseModel):
+    hypothesis_id: Optional[str] = None
+    statement: str = Field(..., min_length=3)
+    status: str = "OPEN"
+    supporting: list[str] = Field(default_factory=list)
+    contradicting: list[str] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    confidence: float = 0.5
+
+
+@app.get("/api/graph/global")
+def get_global_master_graph(limit_nodes: int = 240) -> dict[str, Any]:
+    """Unified Knowledge Graph across ALL investigation workspaces, bridging shared entities/MSTs/ORCIDs."""
+    return store.build_global_master_graph(limit_nodes=limit_nodes)
+
+
+@app.get("/api/graph/shortest-path")
+def find_global_shortest_path(
+    source: str = Query(..., min_length=1),
+    target: str = Query(..., min_length=1),
+    max_hops: int = 5,
+    max_paths: int = 5,
+) -> dict[str, Any]:
+    """Find weighted shortest connection chains across single or multiple workspaces."""
+    from app.core.graph_analytics import find_shortest_paths_between_entities
+
+    global_g = store.build_global_master_graph(limit_nodes=400)
+    return find_shortest_paths_between_entities(
+        global_g,
+        source,
+        target,
+        max_hops=max_hops,
+        max_paths=max_paths,
+    )
+
+
+@app.post("/api/workspaces/{workspace_id}/nodes/merge")
+def merge_workspace_nodes(workspace_id: str, payload: NodeMergeRequest) -> dict[str, Any]:
+    if not store.get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    res = store.merge_nodes(workspace_id, payload.primary_node_id, payload.merge_node_ids)
+    if not res:
+        raise HTTPException(status_code=400, detail="Invalid node IDs or nothing to merge")
+    return res
+
+
+@app.get("/api/evidence/search")
+def search_local_evidence_vault(
+    q: str = Query(..., min_length=2),
+    limit: int = 12,
+    exact_word: bool = False,
+) -> dict[str, Any]:
+    """Hybrid FTS5 + accent-normalized RAG search across all locally cached PDF/XLSX/OCR documents."""
+    from app.core.document_cache import DocumentCache
+
+    hits = DocumentCache(store.db_path).search_hybrid(q, limit=limit, exact_word=exact_word)
+    return {"query": q, "count": len(hits), "hits": hits}
+
+
+class PruneSourcesRequest(BaseModel):
+    urls: list[str] = Field(default_factory=list)
+
+
+@app.get("/api/workspaces/{workspace_id}/sources")
+async def audit_workspace_sources_endpoint(workspace_id: str, check_live: bool = False) -> dict[str, Any]:
+    from app.core.source_hygiene import audit_workspace_sources
+
+    if not store.get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return await audit_workspace_sources(store, workspace_id, check_live=check_live)
+
+
+@app.post("/api/workspaces/{workspace_id}/sources/prune")
+def prune_workspace_sources_endpoint(workspace_id: str, payload: PruneSourcesRequest) -> dict[str, Any]:
+    from app.core.source_hygiene import prune_workspace_source_urls
+
+    if not store.get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return prune_workspace_source_urls(store, workspace_id, payload.urls)
+
+
+@app.get("/api/workspaces/{workspace_id}/hypotheses")
+def list_workspace_hypotheses(workspace_id: str) -> dict[str, Any]:
+    if not store.get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    items = store.list_hypotheses(workspace_id)
+    return {"workspace_id": workspace_id, "count": len(items), "hypotheses": items}
+
+
+@app.post("/api/workspaces/{workspace_id}/hypotheses")
+def upsert_workspace_hypothesis(workspace_id: str, payload: HypothesisUpsertRequest) -> dict[str, Any]:
+    if not store.get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    item = store.upsert_hypothesis(
+        workspace_id,
+        payload.statement,
+        status=payload.status,
+        supporting=payload.supporting,
+        contradicting=payload.contradicting,
+        gaps=payload.gaps,
+        confidence=payload.confidence,
+        hypothesis_id=payload.hypothesis_id,
+    )
+    return {"ok": True, "hypothesis": item}
+
+
+@app.delete("/api/hypotheses/{hypothesis_id}")
+def delete_workspace_hypothesis(hypothesis_id: str) -> dict[str, Any]:
+    deleted = store.delete_hypothesis(hypothesis_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Hypothesis not found")
+    return {"deleted": True, "id": hypothesis_id}
+
+
+@app.get("/api/exports/file/{filename}")
+def serve_saved_export_pdf(filename: str, download: bool = False) -> FileResponse:
+    if not filename or "/" in filename or "\\" in filename or ".." in filename or not filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Invalid export filename")
+    export_dir = (store.db_path.parent / "exports").resolve()
+    target = (export_dir / filename).resolve()
+    if target.parent != export_dir or not target.is_file():
+        raise HTTPException(status_code=404, detail="Export PDF not found")
+    disp = "attachment" if download else "inline"
+    return FileResponse(
+        target,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disp}; filename="{target.name}"'},
+    )

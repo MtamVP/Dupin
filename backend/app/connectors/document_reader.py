@@ -7,9 +7,13 @@ and extracts exact matching lines/rows around target names, student IDs, or exac
 from __future__ import annotations
 
 import asyncio
+import html as html_lib
 import io
+import json
 import re
+import ssl
 from typing import Any, Optional
+from urllib.parse import urljoin
 
 import httpx
 
@@ -20,7 +24,160 @@ from app.core.document_cache import (
 )
 from app.core.normalizer import normalize_text
 
-MAX_DOC_BYTES = 12 * 1024 * 1024  # 12 MB safety ceiling
+MAX_DOC_BYTES = 25 * 1024 * 1024  # 25 MB safety ceiling
+_OCR_PAGE_MARKER_RE = re.compile(r"^---\s*\[Trang\s+(\d+)(?:-(\d+))?\]\s*---$", re.IGNORECASE)
+_OCR_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+)
+
+
+def _slice_pdf_pages(pdf_bytes: bytes, start_page: int = 1, end_page: int = 5) -> tuple[bytes, int, int, int]:
+    """Slice a 1-based inclusive page range from PDF bytes using pypdf without external binaries."""
+    from pypdf import PdfReader, PdfWriter
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    total_pages = len(reader.pages)
+    if total_pages <= 0:
+        return b"", 0, 0, 0
+    s = max(1, min(int(start_page or 1), total_pages))
+    e = max(s, min(int(end_page or total_pages), total_pages))
+    writer = PdfWriter()
+    for idx in range(s - 1, e):
+        writer.add_page(reader.pages[idx])
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue(), s, e, total_pages
+
+
+def _merge_ocr_page_ranges(existing: list[Any], new_range: list[int]) -> list[list[int]]:
+    """Merge sorted 1-based inclusive page intervals `[start, end]` for cache coverage tracking."""
+    intervals: list[list[int]] = []
+    for item in list(existing or []) + ([new_range] if new_range else []):
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            a, b = int(item[0]), int(item[1])
+            if a > 0 and b >= a:
+                intervals.append([a, b])
+    if not intervals:
+        return []
+    intervals.sort(key=lambda x: (x[0], x[1]))
+    merged: list[list[int]] = [intervals[0]]
+    for cur in intervals[1:]:
+        if cur[0] <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], cur[1])
+        else:
+            merged.append(cur)
+    return merged
+
+
+def _is_range_covered(covered: list[Any], start_page: int, end_page: int) -> bool:
+    """Return True if `[start_page, end_page]` falls completely inside any cached OCR interval."""
+    for item in covered or []:
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            if int(item[0]) <= start_page and end_page <= int(item[1]):
+                return True
+    return False
+
+
+async def _ocr_pdf_chunked_gemini(
+    pdf_bytes: bytes,
+    target_terms: list[str],
+    db_path: Any,
+    *,
+    start_page: int = 1,
+    end_page: Optional[int] = None,
+    max_ocr_pages: int = 15,
+    chunk_size: int = 5,
+    client: Optional[httpx.AsyncClient] = None,
+) -> tuple[str, dict[str, Any]]:
+    """OCR a large scanned PDF in 5-page chunks via Gemini PDF inline_data without Poppler/MuPDF."""
+    import base64
+    from pypdf import PdfReader
+    from app.core.key_pool import IntegrationStore, is_zero_cloud_ai_mode
+    from app.core.llm_provider import GeminiProvider
+
+    if db_path is None or not pdf_bytes:
+        return "", {}
+    try:
+        o_store = IntegrationStore(db_path)
+        o_cfg = o_store.get_local_config()
+        if is_zero_cloud_ai_mode(o_cfg.active_mode):
+            return "", {}
+        o_key = o_store.acquire_key("gemini")
+        if not o_key or not o_key.get("api_key"):
+            return "", {}
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        total_pages = len(reader.pages)
+    except Exception:
+        return "", {}
+
+    if total_pages <= 0:
+        return "", {}
+
+    safe_limit = max(1, min(int(max_ocr_pages or 15), 30))
+    s = max(1, min(int(start_page or 1), total_pages))
+    raw_end = int(end_page) if end_page is not None else min(total_pages, s + safe_limit - 1)
+    e = max(s, min(total_pages, raw_end, s + safe_limit - 1))
+
+    ranges: list[tuple[int, int]] = []
+    cur = s
+    step = max(1, int(chunk_size or 5))
+    while cur <= e:
+        ce = min(e, cur + step - 1)
+        sub_bytes, cs, ce, _ = _slice_pdf_pages(pdf_bytes, cur, ce)
+        if len(sub_bytes) > 6_000_000 and (ce - cs + 1) > 2:
+            mid = cs + (ce - cs) // 2
+            ranges.append((cs, mid))
+            ranges.append((mid + 1, ce))
+        else:
+            ranges.append((cs, ce))
+        cur = ce + 1
+
+    term_hint = ", ".join(target_terms[:4]) if target_terms else "danh sách, bảng biểu, thông tin nhân thân và chức vụ"
+    sem = asyncio.Semaphore(2)
+    api_key = o_key["api_key"]
+    pinned_model: list[str] = []
+
+    async def _ocr_one_range(cs: int, ce: int) -> tuple[int, int, str, str]:
+        sub_bytes, real_s, real_e, _ = _slice_pdf_pages(pdf_bytes, cs, ce)
+        if not sub_bytes or len(sub_bytes) > 8_000_000:
+            return cs, ce, "", ""
+        pdf_b64 = base64.b64encode(sub_bytes).decode("ascii")
+        ocr_prompt = (
+            f"Trích xuất chính xác toàn bộ văn bản/bảng trong các trang {real_s} đến {real_e} của tài liệu PDF scan này "
+            f"(ưu tiên giữ nguyên tiêu đề cột và các dòng liên quan tới: {term_hint}). "
+            "Mỗi dòng bảng viết trên 1 dòng ngăn cách bởi dấu ' | ', không bịa đặt."
+        )
+        candidates = (pinned_model[0],) if pinned_model else _OCR_MODELS
+        async with sem:
+            for om in candidates:
+                try:
+                    txt = await GeminiProvider(api_key, om, timeout=45.0).analyze_image_and_text(
+                        ocr_prompt, pdf_b64, mime_type="application/pdf", client=client
+                    )
+                    if txt and len(txt.strip()) >= 15:
+                        if not pinned_model:
+                            pinned_model.append(om)
+                        return real_s, real_e, txt.strip(), om
+                except Exception:
+                    continue
+        return cs, ce, "", ""
+
+    chunk_results = await asyncio.gather(*(_ocr_one_range(rs, re_) for rs, re_ in ranges))
+    ok_chunks = [c for c in sorted(chunk_results, key=lambda x: x[0]) if c[2]]
+    if not ok_chunks:
+        return "", {}
+
+    sections = [f"--- [Trang {cs}-{ce}] ---\n{txt}" for cs, ce, txt, _ in ok_chunks]
+    used_model = next((m for _, _, _, m in ok_chunks if m), _OCR_MODELS[0])
+    return "\n\n".join(sections), {
+        "ocr_used": True,
+        "ocr_model": used_model,
+        "ocr_pages_range": f"{s}-{e}",
+        "ocr_chunks": len(ok_chunks),
+        "ocr_range_pair": [s, e],
+    }
 
 
 def _extract_full_text_from_pdf(pdf_bytes: bytes, max_pages: int = 120) -> tuple[str, dict[str, Any]]:
@@ -100,37 +257,105 @@ def _extract_full_text_from_xlsx(xlsx_bytes: bytes) -> tuple[str, dict[str, Any]
     }
 
 
+def _make_legacy_ssl_context() -> ssl.SSLContext:
+    """Create a permissive SSL context that handles legacy .gov.vn servers (e.g. DH_KEY_TOO_SMALL)."""
+    ctx = ssl.create_default_context()
+    try:
+        ctx.set_ciphers("DEFAULT@SECLEVEL=1")
+    except Exception:
+        pass
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def _term_matches_text(orig: str, norm_t: str, raw_low: str, norm_line: str, exact_word: bool = False) -> bool:
+    """Match a search term against text, optionally enforcing word boundaries (prevents 'sala' matching 'mesalazine')."""
+    if exact_word:
+        o_low = orig.lower()
+        if o_low and re.search(rf"(?<!\w){re.escape(o_low)}(?!\w)", raw_low):
+            return True
+        if norm_t and re.search(rf"(?<!\w){re.escape(norm_t)}(?!\w)", norm_line):
+            return True
+        return False
+    return bool((norm_t and norm_t in norm_line) or (orig.lower() in raw_low))
+
+
+def _line_passes_column_filter(line: str, column_filter: Optional[dict[str, str]], exact_word: bool = False) -> bool:
+    """Check `ColName: Value · ColName2: Value2` formatted rows against a `{col_substr: val_substr}` filter."""
+    if not column_filter:
+        return True
+    parts = [p.strip() for p in line.split(" · ") if ":" in p]
+    if not parts:
+        # Fallback for PDF lines without explicit 'Col: Val' formatting
+        return True
+    kv_pairs = []
+    for p in parts:
+        k, v = p.split(":", 1)
+        kv_pairs.append((normalize_text(k), k.strip().lower(), normalize_text(v), v.strip().lower()))
+    for want_col, want_val in column_filter.items():
+        wc_norm = normalize_text(want_col)
+        wc_low = str(want_col or "").strip().lower()
+        wv_orig = str(want_val or "").strip()
+        wv_norm = normalize_text(wv_orig)
+        matched_col = False
+        for k_norm, k_low, v_norm, v_low in kv_pairs:
+            if (wc_norm and wc_norm in k_norm) or (wc_low and wc_low in k_low):
+                if _term_matches_text(wv_orig, wv_norm, v_low, v_norm, exact_word=exact_word):
+                    matched_col = True
+                    break
+        if not matched_col:
+            return False
+    return True
+
+
 def extract_matching_excerpts_from_text(
     full_text: str,
     target_terms: list[str],
     *,
-    max_excerpts: int = 6,
+    max_excerpts: int = 12,
+    exact_word: bool = False,
+    column_filter: Optional[dict[str, str]] = None,
 ) -> list[dict[str, Any]]:
-    """Match target_terms locally against cached extracted_text lines (0 ms, 0 API tokens)."""
+    """Match target_terms locally against cached extracted_text lines (0 ms, 0 API tokens).
+
+    Supports `exact_word=True` (word-boundary matching so 'SALA' never matches 'Mesalazin')
+    and `column_filter={"Nhà thầu": "SALA"}` for structured Excel/table rows.
+    """
     tokens = _build_search_tokens(target_terms)
-    if not tokens or not full_text:
+    if (not tokens and not column_filter) or not full_text:
         return []
     lines = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
     excerpts: list[dict[str, Any]] = []
+    current_page = 1
     for line_idx, line in enumerate(lines):
+        pm = _OCR_PAGE_MARKER_RE.match(line)
+        if pm:
+            current_page = int(pm.group(1))
+            continue
+        if column_filter and not _line_passes_column_filter(line, column_filter, exact_word=exact_word):
+            continue
         norm_line = normalize_text(line)
         raw_low = line.lower()
-        matched_terms = [
-            orig
-            for orig, norm_t in tokens
-            if (norm_t and norm_t in norm_line) or (orig.lower() in raw_low)
-        ]
-        if not matched_terms:
-            continue
+        if tokens:
+            matched_terms = [
+                orig
+                for orig, norm_t in tokens
+                if _term_matches_text(orig, norm_t, raw_low, norm_line, exact_word=exact_word)
+            ]
+            if not matched_terms:
+                continue
+        else:
+            matched_terms = list(column_filter.values()) if column_filter else []
         start_i = max(0, line_idx - 1)
         end_i = min(len(lines), line_idx + 2)
         context_block = " \n ".join(lines[start_i:end_i])
         excerpts.append(
             {
-                "page": 1,
+                "page": current_page,
                 "matched_terms": matched_terms,
-                "line": line[:400],
-                "context": context_block[:700],
+                "line": line[:500],
+                "context": context_block[:850],
             }
         )
         if len(excerpts) >= max_excerpts:
@@ -325,40 +550,86 @@ def is_inspectable_document_url(url: str) -> bool:
 async def fetch_and_inspect_document(
     url: str,
     target_terms: list[str],
-    timeout: float = 10.0,
+    timeout: float = 25.0,
     client: Optional[httpx.AsyncClient] = None,
     db_path: Optional[Any] = None,
+    exact_word: bool = False,
+    column_filter: Optional[dict[str, str]] = None,
+    max_excerpts: int = 12,
+    start_page: Optional[int] = None,
+    end_page: Optional[int] = None,
+    max_ocr_pages: int = 15,
 ) -> dict[str, Any]:
-    """Download a public PDF/XLSX (with 2-table persistent cache + 503/403 stale fallback) and extract matching rows."""
+    """Download a public PDF/XLSX (with 2-table persistent cache + chunked multi-page OCR + legacy SSL) and extract matching rows."""
     clean_url = url.strip()
     if not clean_url.startswith(("http://", "https://")):
         return {"ok": False, "url": clean_url, "error": "Unsupported URL scheme", "excerpts": []}
 
+    safe_max = max(1, min(int(max_excerpts or 12), 50))
+    safe_ocr_pages = max(1, min(int(max_ocr_pages or 15), 30))
+    explicit_page_range = start_page is not None or end_page is not None
+
+    def _requested_bounds(total_pages: int) -> tuple[int, int]:
+        s = max(1, int(start_page or 1))
+        if total_pages > 0:
+            s = min(s, total_pages)
+            raw_e = int(end_page) if end_page is not None else min(total_pages, s + safe_ocr_pages - 1)
+            e = max(s, min(total_pages, raw_e, s + safe_ocr_pages - 1))
+        else:
+            raw_e = int(end_page) if end_page is not None else s + safe_ocr_pages - 1
+            e = max(s, min(raw_e, s + safe_ocr_pages - 1))
+        return s, e
+
     doc_cache = DocumentCache(db_path) if db_path is not None else None
     stale_entry: Optional[dict[str, Any]] = None
+    partial_cached_entry: Optional[dict[str, Any]] = None
     if doc_cache is not None:
         fresh = doc_cache.get_by_url(clean_url, allow_stale=False)
         if fresh is not None:
             meta = fresh.get("metadata") or {}
-            excerpts = extract_matching_excerpts_from_text(fresh["extracted_text"], target_terms)
-            return {
-                "ok": True,
-                "url": clean_url,
-                "doc_type": fresh["doc_type"],
-                "total_pages": meta.get("total_pages", 0),
-                "sheets": meta.get("sheets", []),
-                "scanned_pages_detected": bool(meta.get("scanned_pages_detected")),
-                "header_hint": meta.get("header_hint", ""),
-                "column_headers": meta.get("column_headers", []),
-                "excerpts": excerpts,
-                "cache_hit": True,
-                "served_from_stale_cache": False,
-            }
-        stale_entry = doc_cache.get_by_url(clean_url, allow_stale=True)
+            req_s, req_e = _requested_bounds(int(meta.get("total_pages") or 0))
+            covered = meta.get("ocr_pages_covered") or []
+            needs_more_ocr = (
+                explicit_page_range
+                and bool(meta.get("scanned_pages_detected"))
+                and not _is_range_covered(covered, req_s, req_e)
+            )
+            if not needs_more_ocr:
+                excerpts = extract_matching_excerpts_from_text(
+                    fresh["extracted_text"],
+                    target_terms,
+                    max_excerpts=safe_max,
+                    exact_word=exact_word,
+                    column_filter=column_filter,
+                )
+                return {
+                    "ok": True,
+                    "url": clean_url,
+                    "doc_type": fresh["doc_type"],
+                    "total_pages": meta.get("total_pages", 0),
+                    "sheets": meta.get("sheets", []),
+                    "scanned_pages_detected": bool(meta.get("scanned_pages_detected")),
+                    "ocr_used": bool(meta.get("ocr_used")),
+                    "ocr_pages_covered": covered,
+                    "header_hint": meta.get("header_hint", ""),
+                    "column_headers": meta.get("column_headers", []),
+                    "excerpts": excerpts,
+                    "cache_hit": True,
+                    "served_from_stale_cache": False,
+                }
+            partial_cached_entry = fresh
+        else:
+            stale_entry = doc_cache.get_by_url(clean_url, allow_stale=True)
 
     def _build_stale_fallback(entry: dict[str, Any]) -> dict[str, Any]:
         meta = entry.get("metadata") or {}
-        excerpts = extract_matching_excerpts_from_text(entry["extracted_text"], target_terms)
+        excerpts = extract_matching_excerpts_from_text(
+            entry["extracted_text"],
+            target_terms,
+            max_excerpts=safe_max,
+            exact_word=exact_word,
+            column_filter=column_filter,
+        )
         return {
             "ok": True,
             "url": clean_url,
@@ -366,6 +637,8 @@ async def fetch_and_inspect_document(
             "total_pages": meta.get("total_pages", 0),
             "sheets": meta.get("sheets", []),
             "scanned_pages_detected": bool(meta.get("scanned_pages_detected")),
+            "ocr_used": bool(meta.get("ocr_used")),
+            "ocr_pages_covered": meta.get("ocr_pages_covered", []),
             "header_hint": meta.get("header_hint", ""),
             "column_headers": meta.get("column_headers", []),
             "excerpts": excerpts,
@@ -373,7 +646,7 @@ async def fetch_and_inspect_document(
             "served_from_stale_cache": True,
         }
 
-    req_headers = {"User-Agent": "Dupin-ResearchBot/2.0 (+public-osint)"}
+    req_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Dupin-ResearchBot/3.0"}
     if stale_entry and stale_entry.get("etag"):
         req_headers["If-None-Match"] = stale_entry["etag"]
 
@@ -384,13 +657,21 @@ async def fetch_and_inspect_document(
         if client is not None:
             resp = await _download(client)
         else:
-            async with httpx.AsyncClient(timeout=timeout, verify=False) as temp_client:
-                resp = await _download(temp_client)
+            try:
+                async with httpx.AsyncClient(timeout=timeout, verify=False) as temp_client:
+                    resp = await _download(temp_client)
+            except Exception as ssl_exc:
+                if "dh_key_too_small" in str(ssl_exc).lower() or "ssl" in str(ssl_exc).lower():
+                    async with httpx.AsyncClient(timeout=timeout, verify=_make_legacy_ssl_context()) as leg_client:
+                        resp = await _download(leg_client)
+                else:
+                    raise
         if resp.status_code == 304 and stale_entry is not None:
             return _build_stale_fallback(stale_entry)
         if resp.status_code != 200:
-            if stale_entry is not None and resp.status_code in (403, 429, 500, 502, 503, 504):
-                return _build_stale_fallback(stale_entry)
+            fallback_src = partial_cached_entry or stale_entry
+            if fallback_src is not None and resp.status_code in (403, 429, 500, 502, 503, 504):
+                return _build_stale_fallback(fallback_src)
             return {
                 "ok": False,
                 "url": clean_url,
@@ -402,7 +683,7 @@ async def fetch_and_inspect_document(
             return {
                 "ok": False,
                 "url": clean_url,
-                "error": "Document exceeds 12 MB safety limit",
+                "error": "Document exceeds 25 MB safety limit",
                 "excerpts": [],
             }
         etag_val = resp.headers.get("etag", "")
@@ -410,14 +691,77 @@ async def fetch_and_inspect_document(
         if doc_cache is not None:
             existing_content = doc_cache.get_by_content_hash(csha)
             if existing_content is not None:
+                meta = dict(existing_content.get("metadata") or {})
+                merged_text = existing_content["extracted_text"]
+                covered = list(meta.get("ocr_pages_covered") or [])
+                req_s, req_e = _requested_bounds(int(meta.get("total_pages") or 0))
+                need_incremental_ocr = (
+                    explicit_page_range
+                    and bool(meta.get("scanned_pages_detected"))
+                    and not _is_range_covered(covered, req_s, req_e)
+                )
+                if need_incremental_ocr and db_path is not None:
+                    new_txt, ocr_meta = await _ocr_pdf_chunked_gemini(
+                        raw,
+                        target_terms,
+                        db_path,
+                        start_page=req_s,
+                        end_page=req_e,
+                        max_ocr_pages=safe_ocr_pages,
+                        client=client,
+                    )
+                    if new_txt:
+                        merged_text = f"{merged_text}\n\n{new_txt}".strip() if merged_text else new_txt
+                        covered = _merge_ocr_page_ranges(covered, ocr_meta.get("ocr_range_pair") or [req_s, req_e])
+                        meta["ocr_used"] = True
+                        meta["ocr_model"] = ocr_meta.get("ocr_model", meta.get("ocr_model", ""))
+                        meta["ocr_pages_covered"] = covered
+                        meta["ocr_pages_range"] = ocr_meta.get("ocr_pages_range", "")
+                        doc_cache.put(
+                            url=clean_url,
+                            content_sha256=csha,
+                            doc_type="pdf_ocr",
+                            extracted_text=merged_text,
+                            metadata=meta,
+                            etag=etag_val,
+                        )
+                        excerpts = extract_matching_excerpts_from_text(
+                            merged_text,
+                            target_terms,
+                            max_excerpts=safe_max,
+                            exact_word=exact_word,
+                            column_filter=column_filter,
+                        )
+                        return {
+                            "ok": True,
+                            "url": clean_url,
+                            "doc_type": "pdf_ocr",
+                            "total_pages": meta.get("total_pages", 0),
+                            "sheets": meta.get("sheets", []),
+                            "scanned_pages_detected": bool(meta.get("scanned_pages_detected")),
+                            "ocr_used": True,
+                            "ocr_model": meta.get("ocr_model", ""),
+                            "ocr_pages_covered": covered,
+                            "header_hint": meta.get("header_hint", ""),
+                            "column_headers": meta.get("column_headers", []),
+                            "excerpts": excerpts,
+                            "cache_hit": False,
+                            "served_from_stale_cache": False,
+                        }
+
                 doc_cache.link_url_to_existing_content(
                     url=clean_url,
                     content_sha256=csha,
                     doc_type=existing_content["doc_type"],
                     etag=etag_val,
                 )
-                meta = existing_content.get("metadata") or {}
-                excerpts = extract_matching_excerpts_from_text(existing_content["extracted_text"], target_terms)
+                excerpts = extract_matching_excerpts_from_text(
+                    merged_text,
+                    target_terms,
+                    max_excerpts=safe_max,
+                    exact_word=exact_word,
+                    column_filter=column_filter,
+                )
                 return {
                     "ok": True,
                     "url": clean_url,
@@ -425,6 +769,8 @@ async def fetch_and_inspect_document(
                     "total_pages": meta.get("total_pages", 0),
                     "sheets": meta.get("sheets", []),
                     "scanned_pages_detected": bool(meta.get("scanned_pages_detected")),
+                    "ocr_used": bool(meta.get("ocr_used")),
+                    "ocr_pages_covered": covered,
                     "header_hint": meta.get("header_hint", ""),
                     "column_headers": meta.get("column_headers", []),
                     "excerpts": excerpts,
@@ -438,39 +784,31 @@ async def fetch_and_inspect_document(
             if doc_cache is not None:
                 full_text, meta = _extract_full_text_from_pdf(raw)
                 doc_kind = "pdf"
-                # Native Gemini PDF OCR fallback when PDF is image-scanned (<= 8MB) & Cloud-AI is allowed
-                if meta.get("scanned_pages_detected") and len(raw) <= 8_000_000 and db_path is not None:
+                # Chunked Gemini PDF OCR fallback when PDF is image-scanned (handles 30-50+ page scans)
+                if meta.get("scanned_pages_detected") and db_path is not None:
                     try:
-                        import base64
-                        from app.core.key_pool import IntegrationStore, is_zero_cloud_ai_mode
-                        from app.core.llm_provider import GeminiProvider
-
-                        o_store = IntegrationStore(db_path)
-                        o_cfg = o_store.get_local_config()
-                        if not is_zero_cloud_ai_mode(o_cfg.active_mode):
-                            o_key = o_store.acquire_key("gemini")
-                            if o_key and o_key.get("api_key"):
-                                pdf_b64 = base64.b64encode(raw).decode("ascii")
-                                term_hint = ", ".join(target_terms[:4]) if target_terms else "danh sách học sinh/sinh viên"
-                                ocr_prompt = (
-                                    "Trích xuất chính xác các dòng văn bản/bảng danh sách trong tài liệu PDF scan này "
-                                    f"(ưu tiên giữ nguyên tiêu đề cột và các dòng liên quan tới: {term_hint}). "
-                                    "Mỗi dòng bảng viết trên 1 dòng ngăn cách bởi dấu ' | ', không bịa đặt."
+                        ocr_txt, ocr_meta = await _ocr_pdf_chunked_gemini(
+                            raw,
+                            target_terms,
+                            db_path,
+                            start_page=int(start_page or 1),
+                            end_page=end_page,
+                            max_ocr_pages=safe_ocr_pages,
+                            client=client,
+                        )
+                        if ocr_txt:
+                            full_text = ocr_txt
+                            doc_kind = "pdf_ocr"
+                            meta["doc_type"] = "pdf_ocr"
+                            meta["ocr_used"] = True
+                            meta["ocr_model"] = ocr_meta.get("ocr_model", "")
+                            meta["ocr_pages_range"] = ocr_meta.get("ocr_pages_range", "")
+                            meta["ocr_chunks"] = ocr_meta.get("ocr_chunks", 0)
+                            if ocr_meta.get("ocr_range_pair"):
+                                meta["ocr_pages_covered"] = _merge_ocr_page_ranges(
+                                    meta.get("ocr_pages_covered", []),
+                                    ocr_meta["ocr_range_pair"],
                                 )
-                                for om in ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"):
-                                    try:
-                                        ocr_txt = await GeminiProvider(
-                                            o_key["api_key"], om, timeout=25.0
-                                        ).analyze_image_and_text(
-                                            ocr_prompt, pdf_b64, mime_type="application/pdf", client=client
-                                        )
-                                        if ocr_txt and len(ocr_txt.strip()) >= 20:
-                                            full_text = ocr_txt.strip()
-                                            doc_kind = "pdf_ocr"
-                                            meta["ocr_used"] = True
-                                            break
-                                    except Exception:
-                                        continue
                     except Exception:
                         pass
                 if full_text and (not meta.get("scanned_pages_detected") or meta.get("ocr_used")):
@@ -482,9 +820,15 @@ async def fetch_and_inspect_document(
                         metadata=meta,
                         etag=etag_val,
                     )
-                excerpts = extract_matching_excerpts_from_text(full_text, target_terms)
-                return {"ok": True, "url": clean_url, **meta, "excerpts": excerpts, "cache_hit": False}
-            parsed = extract_matching_rows_from_pdf(raw, target_terms)
+                excerpts = extract_matching_excerpts_from_text(
+                    full_text,
+                    target_terms,
+                    max_excerpts=safe_max,
+                    exact_word=exact_word,
+                    column_filter=column_filter,
+                )
+                return {"ok": True, "url": clean_url, **meta, "doc_type": doc_kind, "excerpts": excerpts, "cache_hit": False}
+            parsed = extract_matching_rows_from_pdf(raw, target_terms, max_excerpts=safe_max)
             return {"ok": True, "url": clean_url, **parsed, "cache_hit": False}
         if "spreadsheet" in ctype or low_path.endswith(".xlsx") or raw[:2] == b"PK":
             if doc_cache is not None:
@@ -498,9 +842,15 @@ async def fetch_and_inspect_document(
                         metadata=meta,
                         etag=etag_val,
                     )
-                excerpts = extract_matching_excerpts_from_text(full_text, target_terms, max_excerpts=8)
+                excerpts = extract_matching_excerpts_from_text(
+                    full_text,
+                    target_terms,
+                    max_excerpts=safe_max,
+                    exact_word=exact_word,
+                    column_filter=column_filter,
+                )
                 return {"ok": True, "url": clean_url, **meta, "excerpts": excerpts, "cache_hit": False}
-            parsed = extract_matching_rows_from_xlsx(raw, target_terms)
+            parsed = extract_matching_rows_from_xlsx(raw, target_terms, max_excerpts=safe_max)
             return {"ok": True, "url": clean_url, **parsed, "cache_hit": False}
         return {"ok": False, "url": clean_url, "error": "Not a PDF/XLSX binary", "excerpts": []}
     except Exception as exc:
@@ -1028,3 +1378,130 @@ def extract_roster_candidates_from_excerpts(
         )
 
     return candidates
+
+
+async def fetch_page_structured(
+    url: str,
+    target_terms: Optional[list[str]] = None,
+    *,
+    exact_word: bool = False,
+    max_excerpts: int = 12,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """Fetch a public webpage with browser headers + legacy SSL fallback and extract:
+    1) Clean visible text excerpts around target_terms (or page head if no terms),
+    2) HTML tables (rows of cells),
+    3) Embedded downloadable document links (.pdf, .xlsx, .xls, .docx),
+    4) Embedded <script> JSON snippets matching target_terms (ideal for procurement portals like dauthau.asia/medibase.vn).
+    """
+    clean_url = (url or "").strip()
+    if not clean_url.startswith(("http://", "https://")):
+        return {"ok": False, "url": clean_url, "error": "Unsupported URL scheme"}
+
+    terms = [str(t).strip() for t in (target_terms or []) if str(t).strip()]
+    safe_max = max(1, min(int(max_excerpts or 12), 40))
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+    }
+
+    try:
+        try:
+            async with httpx.AsyncClient(timeout=timeout, verify=False, max_redirects=10) as client:
+                resp = await client.get(clean_url, headers=headers, follow_redirects=True)
+        except Exception as ssl_exc:
+            if "dh_key_too_small" in str(ssl_exc).lower() or "ssl" in str(ssl_exc).lower():
+                async with httpx.AsyncClient(
+                    timeout=timeout, verify=_make_legacy_ssl_context(), max_redirects=10
+                ) as client:
+                    resp = await client.get(clean_url, headers=headers, follow_redirects=True)
+            else:
+                raise
+    except Exception as exc:
+        return {"ok": False, "url": clean_url, "error": str(exc)[:260]}
+
+    if resp.status_code != 200:
+        return {"ok": False, "url": str(resp.url), "status_code": resp.status_code, "error": f"HTTP {resp.status_code}"}
+
+    raw_html = resp.text[:3_000_000]
+    final_url = str(resp.url)
+    title_m = re.search(r"<title[^>]*>(.*?)</title>", raw_html, flags=re.I | re.S)
+    title = html_lib.unescape(re.sub(r"\s+", " ", title_m.group(1))).strip() if title_m else ""
+
+    # 1. Extract downloadable document links (.pdf, .xlsx, .xls, .docx)
+    doc_links: list[str] = []
+    seen_links: set[str] = set()
+    for m in re.finditer(r'(?:href|src)=["\']([^"\']+?\.(?:pdf|xlsx|xls|docx)(?:\?[^"\']*)?)["\']', raw_html, flags=re.I):
+        abs_u = urljoin(final_url, html_lib.unescape(m.group(1).strip()).replace("\\", "/"))
+        if abs_u not in seen_links:
+            seen_links.add(abs_u)
+            doc_links.append(abs_u)
+            if len(doc_links) >= 25:
+                break
+
+    # 2. Extract embedded <script> JSON snippets matching target_terms
+    script_json_hits: list[str] = []
+    if terms:
+        tokens = _build_search_tokens(terms)
+        for sm in re.finditer(r"<script[^>]*>(.*?)</script>", raw_html, flags=re.I | re.S):
+            body = sm.group(1)
+            if len(body) < 40:
+                continue
+            body_low = body.lower()
+            body_norm = normalize_text(body[:200_000])
+            for orig, norm_t in tokens:
+                if _term_matches_text(orig, norm_t, body_low, body_norm, exact_word=exact_word):
+                    pos = body_low.find(orig.lower())
+                    if pos < 0:
+                        pos = 0
+                    snippet = re.sub(r"\s+", " ", body[max(0, pos - 350) : pos + 1400]).strip()
+                    script_json_hits.append(snippet)
+                    break
+            if len(script_json_hits) >= 6:
+                break
+
+    # 3. Extract HTML tables (rows of cell values, filtered by target_terms if provided)
+    tables_out: list[list[str]] = []
+    tokens = _build_search_tokens(terms) if terms else []
+    for tr_m in re.finditer(r"<tr[^>]*>(.*?)</tr>", raw_html, flags=re.I | re.S):
+        cells = [
+            html_lib.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c))).strip()
+            for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr_m.group(1), flags=re.I | re.S)
+        ]
+        cells = [c for c in cells if c]
+        if not cells:
+            continue
+        row_str = " | ".join(cells)
+        if tokens:
+            r_low = row_str.lower()
+            r_norm = normalize_text(row_str)
+            if not any(_term_matches_text(o, nt, r_low, r_norm, exact_word=exact_word) for o, nt in tokens):
+                continue
+        tables_out.append(cells[:16])
+        if len(tables_out) >= safe_max:
+            break
+
+    # 4. Clean visible text excerpts
+    no_scripts = re.sub(r"<script[^>]*>.*?</script>|<style[^>]*>.*?</style>", " ", raw_html, flags=re.I | re.S)
+    visible = html_lib.unescape(re.sub(r"<[^>]+>", "\n", no_scripts))
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in visible.splitlines() if ln.strip()]
+    clean_text = "\n".join(lines)
+    if terms:
+        excerpts = extract_matching_excerpts_from_text(clean_text, terms, max_excerpts=safe_max, exact_word=exact_word)
+    else:
+        excerpts = [{"page": 1, "matched_terms": [], "line": ln[:400], "context": ln[:400]} for ln in lines[:safe_max]]
+
+    return {
+        "ok": True,
+        "url": final_url,
+        "title": title,
+        "text_length": len(clean_text),
+        "document_links": doc_links,
+        "table_rows": tables_out,
+        "script_json_hits": script_json_hits,
+        "excerpts": excerpts,
+    }

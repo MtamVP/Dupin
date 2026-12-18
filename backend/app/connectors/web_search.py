@@ -629,7 +629,24 @@ class WebSearchConnector(BaseConnector):
                 json=body,
             )
             resp.raise_for_status()
-            organic = resp.json().get("organic", [])
+            payload = resp.json()
+            organic = payload.get("organic", []) if isinstance(payload, dict) else []
+            # Serper.dev official fix: if Google returns google.com/goto?url=... links,
+            # send the search payload to https://google.serper.dev/resolve to unwrap real URLs.
+            if organic and any("google.com/goto" in str(it.get("link", "")).lower() for it in organic):
+                try:
+                    res_resp = await c.post(
+                        "https://google.serper.dev/resolve",
+                        headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+                        json=payload,
+                        timeout=min(float(self.timeout), 15.0),
+                    )
+                    if res_resp.status_code == 200:
+                        resolved_data = res_resp.json()
+                        if isinstance(resolved_data, dict) and isinstance(resolved_data.get("organic"), list):
+                            organic = resolved_data["organic"]
+                except Exception:
+                    pass
             return [
                 {
                     "url": unwrap_search_url(str(item.get("link", ""))),

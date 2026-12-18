@@ -121,8 +121,10 @@ export interface PipelineTelemetry {
 export interface AssistantPayload {
   blackboard_id?: string
   assistant_reply: string
+  engine_mode?: string
   parsed_clues?: ParsedClues
   discovered_sources?: SourceItem[]
+  sources?: SourceItem[]
   suggested_dorks?: DorkItem[]
   reasoning_steps?: ReasoningStep[]
   learned_negative_keywords?: string[]
@@ -187,12 +189,31 @@ export interface PluginInfo {
   category: string
   description: string
   local_only: boolean
+  enabled?: boolean
+  consumes?: string[]
+  produces?: string[]
   capabilities: string[]
   health: {
     ready: boolean
     detail: string
     engines?: string[]
   }
+}
+
+export interface EvidenceSnapshotItem {
+  id: string
+  workspace_id: string
+  url_hash: string
+  source_url: string
+  canonical_url?: string
+  content_sha256: string
+  sha256_short: string
+  mime_type: string
+  title: string
+  filename: string
+  size_bytes: number
+  captured_at: string
+  view_url: string
 }
 
 export interface PipelineLayerSpec {
@@ -264,5 +285,222 @@ export interface GraphSnapshotData {
   workspace: Workspace
   nodes: GraphNodeItem[]
   edges: GraphEdgeItem[]
+}
+
+export interface McpActivityEvent {
+  id: string
+  timestamp: string
+  tool: string
+  workspace_id: string
+  elapsed_ms: number
+  ok: boolean
+  summary: string
+}
+
+export interface SavedExportFile {
+  filename: string
+  size_bytes: number
+  modified_at: string
+  matched: boolean
+  view_url: string
+  download_url: string
+}
+
+export interface CrossLinkAnchor {
+  kind: 'tax_id' | 'orcid' | 'email' | 'entity' | 'source_url' | string
+  value: string
+  normalized: string
+  source_context: string
+  target_context: string
+}
+
+export interface CrossWorkspaceLink {
+  target_workspace_id: string
+  target_workspace_name: string
+  match_score: number
+  match_count: number
+  shared_anchors: CrossLinkAnchor[]
+}
+
+export interface GlobalGraphNode {
+  id: string
+  label: string
+  type: string
+  summary?: string
+  workspace_id: string
+  workspace_ids?: string[]
+  workspace_names?: string[]
+  confidence: number
+  occurrence_count?: number
+}
+
+export interface GlobalGraphEdge {
+  id: string
+  workspace_id: string
+  workspace_ids?: string[]
+  source_id: string
+  target_id: string
+  relation: string
+  confidence: number
+  status: string
+  evidence_quote: string
+  source_url: string
+}
+
+export interface GlobalGraphData {
+  total_nodes: number
+  total_edges: number
+  total_workspaces: number
+  bridge_nodes_count: number
+  nodes: GlobalGraphNode[]
+  edges: GlobalGraphEdge[]
+}
+
+export interface ShortestPathStep {
+  from_id: string
+  from_label: string
+  to_id: string
+  to_label: string
+  relation: string
+  status: string
+  confidence: number
+  source_url?: string
+  workspace_ids?: string[]
+}
+
+export interface ShortestPathChain {
+  hops: number
+  weight: number
+  node_ids: string[]
+  nodes: { id: string; label: string; type: string; workspace_names?: string[] }[]
+  steps: ShortestPathStep[]
+}
+
+export interface HiddenPathResult {
+  ok: boolean
+  source: { id: string; label: string } | null
+  target: { id: string; label: string } | null
+  path_count: number
+  paths: ShortestPathChain[]
+  error?: string
+}
+
+export interface EvidenceSearchHit {
+  content_sha256: string
+  sha256_short: string
+  doc_type: string
+  source_url: string
+  header_hint: string
+  score: number
+  matched_terms: string[]
+  page: number
+  excerpt: string
+  context: string
+  match_count_in_doc: number
+}
+
+export interface HypothesisItem {
+  id: string
+  workspace_id: string
+  statement: string
+  status: 'OPEN' | 'SUPPORTED' | 'REFUTED' | 'INCONCLUSIVE' | string
+  supporting: string[]
+  contradicting: string[]
+  gaps: string[]
+  confidence: number
+  updated_at: string
+}
+
+export interface AuditedSourceItem {
+  url: string
+  key: string
+  hostname: string
+  tier: 'official' | 'press' | 'general' | 'aggregator' | 'junk' | string
+  tier_rank: number
+  tier_reason: string
+  origins: string[]
+  labels: string[]
+  ref_count: number
+  live_status: 'unchecked' | 'alive' | 'bot_blocked' | 'dead' | string
+  http_status?: number | null
+  page_title: string
+  snapshot_view_url: string
+  sha256_short: string
+}
+
+export interface WorkspaceSourcesAudit {
+  workspace_id: string
+  total: number
+  checked_live: boolean
+  counts_by_tier: Record<string, number>
+  counts_by_health: Record<string, number>
+  sources: AuditedSourceItem[]
+}
+
+export interface PredictedHiddenLink {
+  source_id: string
+  source_label: string
+  target_id: string
+  target_label: string
+  pair_key: string
+  adamic_adar_score: number
+  jaccard_score: number
+  predicted_probability: number
+  shared_bridges: string[]
+  suggested_search_queries: string[]
+}
+
+export interface GraphCommunityItem {
+  community_id: number
+  size: number
+  hub_label: string
+  members: { id: string; label: string; type: string }[]
+}
+
+export interface BridgeNodeItem {
+  node_id: string
+  label: string
+  type: string
+  betweenness_centrality: number
+}
+
+export interface UnverifiedEdgeLead {
+  edge_id: string
+  source_id: string
+  source_label: string
+  target_id: string
+  target_label: string
+  relation: string
+  status: string
+  confidence: number
+  evidence_quote: string
+  source_url: string
+  suggested_search_query: string
+}
+
+export interface GraphIntelligenceData {
+  ok: boolean
+  workspace_id: string
+  scope: 'workspace' | 'global' | string
+  node_count: number
+  edge_count: number
+  predicted_hidden_links: PredictedHiddenLink[]
+  communities: GraphCommunityItem[]
+  node_community_map: Record<string, number>
+  bridge_nodes: BridgeNodeItem[]
+  unverified_edges: UnverifiedEdgeLead[]
+  investigation_gaps: {
+    low_degree_nodes: { id: string; label: string; type: string; degree: number }[]
+    dossier_needs_verification: { id: string; field_key: string; field_value: string }[]
+  }
+  next_mcp_actions: {
+    kind: string
+    priority: string
+    reason: string
+    suggested_tool: string
+    arguments: Record<string, unknown>
+    followup_tool?: string
+    edge_id?: string
+  }[]
 }
 

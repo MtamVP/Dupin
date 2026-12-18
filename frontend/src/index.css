@@ -69,36 +69,71 @@ body,
   color: var(--color-muted);
 }
 
-/* Primary CTA: Cursor Orange ONLY for main send/action button */
-.btn-primary {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  border-radius: var(--radius-md);
-  font-size: var(--text-body-sm);
-  font-weight: 500;
-  line-height: 1;
-  transition: background-color 120ms ease;
+@layer components {
+  /* Primary CTA: Crisp Cobalt-Sky gradient button */
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+    vertical-align: middle;
+    background: var(--color-brand-gradient);
+    color: var(--color-on-primary);
+    border-radius: var(--radius-md);
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+    line-height: 1.25;
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.24), 0 2px 8px -2px oklch(0.50 0.19 264 / 0.32);
+    transition: filter 120ms ease, box-shadow 120ms ease;
+  }
+
+  .btn-primary:hover:not(:disabled),
+  .btn-primary:active:not(:disabled) {
+    filter: brightness(0.95);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.24), 0 4px 12px -2px oklch(0.50 0.19 264 / 0.42);
+  }
+
+  /* Secondary surface button */
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+    vertical-align: middle;
+    background: var(--color-surface-card);
+    color: var(--color-ink);
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--radius-md);
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+    line-height: 1.25;
+    box-shadow: 0 1px 2px oklch(0.2 0.02 260 / 0.04);
+    transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--color-canvas-soft);
+    border-color: var(--color-hairline-strong);
+  }
+
+  .btn-primary svg,
+  .btn-secondary svg {
+    flex-shrink: 0;
+  }
 }
 
-.btn-primary:hover:not(:disabled),
-.btn-primary:active:not(:disabled) {
-  background: var(--color-primary-active);
+.header-glass {
+  background: var(--color-header-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
-/* Secondary hairline button */
-.btn-secondary {
-  background: var(--color-surface-card);
-  color: var(--color-ink);
-  border: 1px solid var(--color-hairline-strong);
-  border-radius: var(--radius-md);
-  font-size: var(--text-body-sm);
-  font-weight: 500;
-  line-height: 1;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: var(--color-canvas-soft);
+.canvas-backdrop {
+  background: var(--canvas-ambient);
 }
 
 /* Pipeline Timeline Pastel Pills — SCOPED EXCLUSIVELY to pipeline progress */
@@ -258,6 +293,29 @@ body,
   border-collapse: collapse;
   margin: var(--space-sm) 0;
   font-size: var(--text-body-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-elevated {
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-hairline);
+  box-shadow: var(--highlight-inset), var(--shadow-card);
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.surface-elevated-interactive:hover {
+  border-color: var(--color-hairline-strong);
+  box-shadow: var(--highlight-inset), var(--shadow-card-hover);
+}
+
+.surface-popover {
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-hairline-strong);
+  box-shadow: var(--highlight-inset), var(--shadow-popover);
 }
 
 .md-prose th,
@@ -357,7 +415,7 @@ body,
 }
 
 .agy-menu-item {
-  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+  transition: background-color 100ms ease, color 100ms ease;
 }
 
 .agy-menu-item:hover:not(:disabled) {
@@ -365,9 +423,19 @@ body,
 }
 
 .agy-nav-row {
-  transition: background-color 130ms ease, color 130ms ease;
+  transition: background-color 100ms ease, color 100ms ease;
 }
 
 .agy-nav-row:hover {
   background: var(--color-canvas-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
