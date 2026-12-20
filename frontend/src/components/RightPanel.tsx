@@ -306,7 +306,7 @@ export function RightPanel({
                   }
                 }}
                 placeholder={vi ? 'Tên hạng mục...' : 'Field label...'}
-                className="w-full border px-2 py-1 text-[11.5px] font-medium outline-none"
+                className="w-full border px-2 py-1 text-[12px] font-medium outline-none"
                 style={{
                   background: 'var(--color-canvas-soft)',
                   borderColor: 'var(--color-hairline-strong)',
@@ -318,7 +318,7 @@ export function RightPanel({
               <div className="flex flex-wrap items-center gap-1.5">
                 {tag === 'FACT' && (
                   <span
-                    className="whitespace-nowrap px-1.5 py-0.5 text-[9.5px] font-medium"
+                    className="whitespace-nowrap px-1.5 py-0.5 text-[12px] font-medium"
                     style={{ background: 'var(--tint-success-bg)', color: 'var(--tint-success-fg)', borderRadius: 'var(--radius-xs)' }}
                   >
                     {vi ? 'Xác nhận' : 'Verified'}
@@ -326,7 +326,7 @@ export function RightPanel({
                 )}
                 {tag === 'INFERENCE' && (
                   <span
-                    className="whitespace-nowrap px-1.5 py-0.5 text-[9.5px] font-medium"
+                    className="whitespace-nowrap px-1.5 py-0.5 text-[12px] font-medium"
                     style={{ background: 'var(--tint-warn-bg)', color: 'var(--tint-warn-fg)', borderRadius: 'var(--radius-xs)' }}
                   >
                     {vi ? 'Suy luận' : 'Inferred'}
@@ -334,13 +334,13 @@ export function RightPanel({
                 )}
                 {tag === 'VERIFY' && (
                   <span
-                    className="whitespace-nowrap px-1.5 py-0.5 text-[9.5px] font-medium"
+                    className="whitespace-nowrap px-1.5 py-0.5 text-[12px] font-medium"
                     style={{ background: 'var(--tint-error-bg)', color: 'var(--tint-error-fg)', borderRadius: 'var(--radius-xs)' }}
                   >
                     {vi ? 'Cần kiểm tra' : 'Check'}
                   </span>
                 )}
-                <span className="text-[11.5px] font-semibold" style={{ color: 'var(--color-ink)' }}>
+                <span className="text-[12px] font-semibold" style={{ color: 'var(--color-ink)' }}>
                   {it.field_key}
                 </span>
               </div>
@@ -428,7 +428,7 @@ export function RightPanel({
               <button
                 type="button"
                 onClick={() => setExpandedCards((prev) => ({ ...prev, [it.id]: !isExpanded }))}
-                className="mt-0.5 text-[11px] font-medium hover:underline"
+                className="mt-0.5 text-[12px] font-medium hover:underline"
                 style={{ color: 'var(--color-primary)' }}
               >
                 {isExpanded ? (vi ? 'Thu gọn' : 'Show less') : vi ? 'Xem thêm' : 'Read more'}
@@ -442,7 +442,7 @@ export function RightPanel({
             href={ext}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-1.5 inline-flex max-w-full items-center gap-1 whitespace-nowrap font-mono text-[10.5px] hover:underline"
+            className="mt-1.5 inline-flex max-w-full items-center gap-1 whitespace-nowrap font-mono text-[12px] hover:underline"
             style={{ color: 'var(--color-muted)' }}
           >
             <ExternalLink className="h-2.5 w-2.5 shrink-0" />
@@ -455,13 +455,12 @@ export function RightPanel({
 
   return (
     <aside
-      className={`${isResizing ? '' : 'agy-sidebar-drawer'} relative flex h-full shrink-0 flex-col border-l`}
+      className={`${isResizing ? '' : 'agy-sidebar-drawer'} relative flex h-full shrink-0 flex-col`}
       style={{
         width: open ? `${width}px` : '0px',
         opacity: open ? 1 : 0,
-        borderLeftWidth: open ? '1px' : '0px',
         background: 'var(--color-sidebar)',
-        borderColor: 'var(--color-hairline)',
+        boxShadow: open ? '0 0 20px rgba(0, 0, 0, 0.04)' : undefined,
       }}
     >
       {open && (
@@ -545,7 +544,7 @@ export function RightPanel({
                   value={filterText}
                   onChange={(e) => setFilterText(e.target.value)}
                   placeholder={vi ? 'Lọc nhanh hồ sơ...' : 'Filter dossier...'}
-                  className="w-full bg-transparent text-[11.5px] outline-none"
+                  className="w-full bg-transparent text-[12px] outline-none"
                   style={{ color: 'var(--color-ink)' }}
                 />
                 {filterText && (
@@ -557,7 +556,7 @@ export function RightPanel({
               <button
                 type="button"
                 onClick={() => setAddOpen((v) => !v)}
-                className="btn-secondary h-7 px-2.5 text-[11px]"
+                className="btn-secondary h-7 px-2.5 text-[12px]"
               >
                 <Plus className="h-3 w-3" />
                 <span>{vi ? 'Thêm nhanh' : 'Add'}</span>
@@ -571,7 +570,7 @@ export function RightPanel({
                 className="shrink-0 space-y-2 border-b p-3"
                 style={{ borderColor: 'var(--color-hairline)', background: 'var(--color-canvas-soft)' }}
               >
-                <div className="flex items-center gap-1 text-[11px]">
+                <div className="flex items-center gap-1 text-[12px]">
                   <button
                     type="button"
                     onClick={() => setAddScope('primary')}
@@ -609,7 +608,7 @@ export function RightPanel({
                       value={subjectName}
                       onChange={(e) => setSubjectName(e.target.value)}
                       placeholder={vi ? 'Tên người liên quan' : 'Related name'}
-                      className="h-8 border px-2 text-[11.5px] outline-none"
+                      className="h-8 border px-2 text-[12px] outline-none"
                       style={{
                         background: 'var(--color-surface-card)',
                         borderColor: 'var(--color-hairline)',
@@ -626,7 +625,7 @@ export function RightPanel({
                       value={subjectRelation}
                       onChange={(e) => setSubjectRelation(e.target.value)}
                       placeholder={vi ? 'Vai trò / Quan hệ' : 'Relation'}
-                      className="h-8 border px-2 text-[11.5px] outline-none"
+                      className="h-8 border px-2 text-[12px] outline-none"
                       style={{
                         background: 'var(--color-surface-card)',
                         borderColor: 'var(--color-hairline)',
@@ -669,7 +668,7 @@ export function RightPanel({
                     value={sourceUrl}
                     onChange={(e) => setSourceUrl(e.target.value)}
                     placeholder={vi ? 'URL nguồn (tùy chọn)' : 'Source URL (optional)'}
-                    className="h-8 min-w-0 flex-1 border px-2.5 font-mono text-[11px] outline-none"
+                    className="h-8 min-w-0 flex-1 border px-2.5 font-mono text-[12px] outline-none"
                     style={{
                       background: 'var(--color-surface-card)',
                       borderColor: 'var(--color-hairline)',
@@ -677,19 +676,19 @@ export function RightPanel({
                       color: 'var(--color-ink)',
                     }}
                   />
-                  <button type="button" onClick={() => setAddOpen(false)} className="btn-secondary h-8 px-2.5 text-[11.5px]">
+                  <button type="button" onClick={() => setAddOpen(false)} className="btn-secondary h-8 px-2.5 text-[12px]">
                     {vi ? 'Hủy' : 'Cancel'}
                   </button>
                   <button
                     type="submit"
                     disabled={!fieldKey.trim() || !fieldVal.trim() || (addScope === 'related' && !subjectName.trim())}
-                    className="btn-primary h-8 px-3 text-[11.5px] disabled:opacity-45"
+                    className="btn-primary h-8 px-3 text-[12px] disabled:opacity-45"
                   >
                     {vi ? 'Lưu' : 'Save'}
                   </button>
                 </div>
                 {manualNotice && (
-                  <div className="text-[11px]" style={{ color: 'var(--color-semantic-warn)' }}>
+                  <div className="text-[12px]" style={{ color: 'var(--color-semantic-warn)' }}>
                     {manualNotice}
                   </div>
                 )}
@@ -713,7 +712,7 @@ export function RightPanel({
                   {primaryItems.length > 0 && (
                     <div className="space-y-2">
                       {relatedGroups.length > 0 && (
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: 'var(--color-muted)' }}>
+                        <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--color-muted)' }}>
                           <User className="h-3 w-3 shrink-0" />
                           <span>{vi ? `Mục tiêu chính (${primaryItems.length})` : `Primary Target (${primaryItems.length})`}</span>
                         </div>
@@ -724,7 +723,7 @@ export function RightPanel({
 
                   {relatedGroups.length > 0 && (
                     <div className="space-y-2 pt-1">
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: 'var(--color-muted)' }}>
+                      <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--color-muted)' }}>
                         <Users className="h-3 w-3 shrink-0" />
                         <span>{vi ? `Người liên quan (${relatedGroups.length})` : `Related Persons (${relatedGroups.length})`}</span>
                       </div>
@@ -761,7 +760,7 @@ export function RightPanel({
                                   <div className="truncate text-[12.5px] font-medium" style={{ color: 'var(--color-ink)' }}>
                                     {grp.name}
                                   </div>
-                                  <div className="truncate font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                                  <div className="truncate font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                     {grp.relation} · {grp.items.length} {vi ? 'mục' : 'items'}
                                   </div>
                                 </div>
@@ -819,12 +818,12 @@ export function RightPanel({
                       </a>
                     )}
                   </div>
-                  <div className="mt-1 break-all font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                  <div className="mt-1 break-all font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                     {inspectedSource.url}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <span
-                      className="whitespace-nowrap border px-1.5 py-0.5 font-mono text-[10.5px]"
+                      className="whitespace-nowrap border px-1.5 py-0.5 font-mono text-[12px]"
                       style={{
                         background: 'var(--color-canvas-soft)',
                         borderColor: 'var(--color-hairline)',
@@ -837,7 +836,7 @@ export function RightPanel({
                     {(inspectedSource.matched_clues || []).map((c) => (
                       <span
                         key={c}
-                        className="whitespace-nowrap border px-1.5 py-0.5 font-mono text-[10.5px]"
+                        className="whitespace-nowrap border px-1.5 py-0.5 font-mono text-[12px]"
                         style={{
                           background: 'var(--color-canvas-soft)',
                           borderColor: 'var(--color-hairline)',
@@ -878,7 +877,7 @@ export function RightPanel({
                     }}
                   >
                     <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10.5px] font-medium" style={{ color: 'var(--color-ink)' }}>
+                      <span className="font-mono text-[12px] font-medium" style={{ color: 'var(--color-ink)' }}>
                         {vi
                           ? `Bản lưu (${localSnapshot.doc_type || 'cache'}) · Dòng ${localSnapshot.window_start}-${localSnapshot.window_end}/${localSnapshot.total_lines}`
                           : `Snapshot (${localSnapshot.doc_type || 'cache'}) · Lines ${localSnapshot.window_start}-${localSnapshot.window_end}/${localSnapshot.total_lines}`}
@@ -888,7 +887,7 @@ export function RightPanel({
                           href={localSnapshot.wayback_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="font-mono text-[10.5px] underline"
+                          className="font-mono text-[12px] underline"
                           style={{ color: 'var(--color-muted)' }}
                         >
                           Wayback
@@ -897,7 +896,7 @@ export function RightPanel({
                     </div>
                     {localSnapshot.column_headers && localSnapshot.column_headers.length > 0 && (
                       <div
-                        className="mb-1.5 overflow-x-auto border px-2 py-1 font-mono text-[10.5px] font-semibold"
+                        className="mb-1.5 overflow-x-auto border px-2 py-1 font-mono text-[12px] font-semibold"
                         style={{
                           background: 'var(--color-canvas-soft)',
                           borderColor: 'var(--color-hairline)',
@@ -908,7 +907,7 @@ export function RightPanel({
                         {localSnapshot.column_headers.join(' | ')}
                       </div>
                     )}
-                    <div className="max-h-60 space-y-0.5 overflow-y-auto font-mono text-[10.5px] leading-[1.45]">
+                    <div className="max-h-60 space-y-0.5 overflow-y-auto font-mono text-[12px] leading-[1.45]">
                       {localSnapshot.lines.map((ln) => (
                         <div
                           key={ln.line_number}
@@ -947,7 +946,7 @@ export function RightPanel({
 
                 {inspectError && (
                   <div
-                    className="border p-2.5 text-[11.5px]"
+                    className="border p-2.5 text-[12px]"
                     style={{
                       background: 'var(--color-surface-card)',
                       borderColor: 'var(--color-hairline)',
@@ -961,7 +960,7 @@ export function RightPanel({
 
                 {inspectedSource.scanned_pdf && (
                   <div
-                    className="flex items-start gap-2 border p-2.5 text-[11.5px]"
+                    className="flex items-start gap-2 border p-2.5 text-[12px]"
                     style={{
                       background: 'var(--color-canvas-soft)',
                       borderColor: 'var(--color-hairline)',
@@ -994,7 +993,7 @@ export function RightPanel({
                         }}
                       >
                         <div
-                          className="mb-1 flex items-center justify-between font-mono text-[10.5px]"
+                          className="mb-1 flex items-center justify-between font-mono text-[12px]"
                           style={{ color: 'var(--color-muted)' }}
                         >
                           <span>
@@ -1003,7 +1002,7 @@ export function RightPanel({
                           <span>{t.matchedTermsLabel(ex.matched_terms.join(', '))}</span>
                         </div>
                         <pre
-                          className="whitespace-pre-wrap font-mono text-[11.5px] leading-[1.45]"
+                          className="whitespace-pre-wrap font-mono text-[12px] leading-[1.45]"
                           style={{ color: 'var(--color-ink)' }}
                         >
                           {ex.context}

@@ -1223,7 +1223,7 @@ export function McpDashboard({
           <div className="flex items-start justify-between gap-2 border-b pb-3" style={{ borderColor: 'var(--color-hairline)' }}>
             <div className="min-w-0">
               <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold"
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-semibold"
                 style={{ background: 'var(--tint-purple-bg)', color: 'var(--tint-purple-fg)', borderRadius: 'var(--radius-xs)' }}
               >
                 <Sparkles className="h-3 w-3" />
@@ -1246,7 +1246,7 @@ export function McpDashboard({
                   {selectedPrediction.target_label}
                 </button>
               </div>
-              <div className="mt-1 font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+              <div className="mt-1 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                 Adamic-Adar score: {selectedPrediction.adamic_adar_score} · {selectedPrediction.shared_bridges?.length || 0}{' '}
                 {vi ? 'cầu nối chung' : 'shared bridges'}
               </div>
@@ -1264,7 +1264,7 @@ export function McpDashboard({
 
           {selectedPrediction.shared_bridges && selectedPrediction.shared_bridges.length > 0 && (
             <div>
-              <div className="mb-1.5 text-[11px] font-medium" style={{ color: 'var(--color-muted)' }}>
+              <div className="mb-1.5 text-[12px] font-medium" style={{ color: 'var(--color-muted)' }}>
                 {vi ? 'Thực thể cầu nối trung gian' : 'Shared bridge entities'}
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -1277,7 +1277,7 @@ export function McpDashboard({
                       key={`${bridgeLabel}-${bIdx}`}
                       type="button"
                       onClick={() => matchedNode && handleSelectNodeClean(matchedNode.id)}
-                      className="btn-secondary h-6 px-2 text-[10.5px]"
+                      className="btn-secondary h-6 px-2 text-[12px]"
                     >
                       {bridgeLabel}
                     </button>
@@ -1289,7 +1289,7 @@ export function McpDashboard({
 
           {selectedPrediction.suggested_search_queries.length > 0 && (
             <div>
-              <div className="mb-1.5 text-[11px] font-medium" style={{ color: 'var(--color-muted)' }}>
+              <div className="mb-1.5 text-[12px] font-medium" style={{ color: 'var(--color-muted)' }}>
                 {vi ? 'Truy vấn tìm kiếm gợi ý cho Agent' : 'Suggested search queries'}
               </div>
               <div className="space-y-1">
@@ -1298,7 +1298,7 @@ export function McpDashboard({
                     key={idx}
                     type="button"
                     onClick={() => copyText(q, vi ? 'Đã copy truy vấn tìm kiếm' : 'Copied search query')}
-                    className="flex w-full items-center justify-between gap-2 border px-2.5 py-1.5 text-left font-mono text-[10.5px] transition-colors hover:opacity-90"
+                    className="flex w-full items-center justify-between gap-2 border px-2.5 py-1.5 text-left font-mono text-[12px] transition-colors hover:opacity-90"
                     style={{
                       background: 'var(--color-canvas-soft)',
                       borderColor: 'var(--color-hairline)',
@@ -1318,7 +1318,7 @@ export function McpDashboard({
             <button
               type="button"
               onClick={() => handleCopyPredictionMcpPrompt(selectedPrediction)}
-              className="btn-primary h-7.5 px-3 text-[11.5px]"
+              className="btn-primary h-7.5 px-3 text-[12px]"
             >
               <ClipboardCopy className="h-3.5 w-3.5" />
               <span>{vi ? 'Copy lệnh MCP điều tra' : 'Copy MCP prompt'}</span>
@@ -1328,7 +1328,7 @@ export function McpDashboard({
                 type="button"
                 disabled={creatingHypothesisKey === selectedPrediction.pair_key}
                 onClick={() => handleCreateHypothesisFromPrediction(selectedPrediction)}
-                className="btn-secondary h-7.5 px-2.5 text-[11.5px] disabled:opacity-45"
+                className="btn-secondary h-7.5 px-2.5 text-[12px] disabled:opacity-45"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>
@@ -1363,7 +1363,7 @@ export function McpDashboard({
           <div className="flex items-start justify-between gap-2 border-b pb-3" style={{ borderColor: 'var(--color-hairline)' }}>
             <div className="min-w-0">
               <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold"
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[12px] font-semibold"
                 style={{ background: badgeStyle.bg, color: badgeStyle.fg, borderRadius: 'var(--radius-xs)' }}
               >
                 <ShieldCheck className="h-3 w-3" />
@@ -1375,7 +1375,7 @@ export function McpDashboard({
                 <button type="button" onClick={() => handleSelectNodeClean(selectedEdge.source_id)} className="block text-left hover:underline">
                   {srcNode?.label || selectedEdge.source_id}
                 </button>
-                <div className="inline-flex items-center gap-1 font-mono text-[11px]" style={{ color: 'var(--color-primary)' }}>
+                <div className="inline-flex items-center gap-1 font-mono text-[12px]" style={{ color: 'var(--color-primary)' }}>
                   <ArrowRight className="h-3 w-3" />
                   <span>{selectedEdge.relation}</span>
                 </div>
@@ -1390,12 +1390,12 @@ export function McpDashboard({
                   <button
                     type="button"
                     onClick={() => handleDeleteEdge(selectedEdge.id)}
-                    className="btn-secondary h-7 px-2 text-[11px]"
-                    style={{ background: 'var(--color-semantic-error)', color: 'var(--color-on-primary)', borderColor: 'transparent' }}
+                    className="btn-secondary h-7 px-2.5 text-[12px]"
+                    style={{ background: 'var(--color-semantic-error)', color: '#ffffff' }}
                   >
                     {vi ? 'Xóa' : 'Delete'}
                   </button>
-                  <button type="button" onClick={() => setConfirmDeleteEdgeId(null)} className="px-1.5 py-0.5 text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                  <button type="button" onClick={() => setConfirmDeleteEdgeId(null)} className="px-1.5 py-0.5 text-[12px]" style={{ color: 'var(--color-muted)' }}>
                     {vi ? 'Hủy' : 'Cancel'}
                   </button>
                 </>
@@ -1431,7 +1431,7 @@ export function McpDashboard({
           )}
 
           {ext && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 text-[12px]">
               <a
                 href={ext}
                 target="_blank"
@@ -1447,7 +1447,7 @@ export function McpDashboard({
                   href={snap.view_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 font-mono text-[10px]"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 font-mono text-[12px]"
                   style={{ background: 'var(--tint-success-bg)', color: 'var(--tint-success-fg)', borderRadius: 'var(--radius-xs)' }}
                 >
                   <Lock className="h-2.5 w-2.5" />
@@ -1459,7 +1459,7 @@ export function McpDashboard({
                     type="button"
                     disabled={archivingUrl === ext}
                     onClick={() => handleArchiveSource(ext, `${srcNode?.label || ''} -> ${tgtNode?.label || ''}`)}
-                    className="btn-secondary h-6 px-2 text-[10.5px] disabled:opacity-45"
+                    className="btn-secondary h-6 px-2 text-[12px] disabled:opacity-45"
                   >
                     <Lock className="h-2.5 w-2.5" />
                     <span>{archivingUrl === ext ? '...' : vi ? 'Lưu bằng chứng' : 'Archive'}</span>
@@ -1475,7 +1475,7 @@ export function McpDashboard({
                 type="button"
                 disabled={verifyingEdgeId === selectedEdge.id}
                 onClick={() => handleUpdateEdgeStatus(selectedEdge, 'VERIFIED')}
-                className="btn-primary h-7.5 px-3 text-[11.5px] disabled:opacity-45"
+                className="btn-primary h-7.5 px-3 text-[12px] disabled:opacity-45"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 <span>{verifyingEdgeId === selectedEdge.id ? '...' : vi ? 'Duyệt VERIFIED' : 'Approve VERIFIED'}</span>
@@ -1485,7 +1485,7 @@ export function McpDashboard({
                 type="button"
                 disabled={verifyingEdgeId === selectedEdge.id}
                 onClick={() => handleUpdateEdgeStatus(selectedEdge, 'HYPOTHESIS')}
-                className="btn-secondary h-7.5 px-2.5 text-[11.5px] disabled:opacity-45"
+                className="btn-secondary h-7.5 px-2.5 text-[12px] disabled:opacity-45"
               >
                 <span>{vi ? 'Chuyển Giả thuyết' : 'Mark Hypothesis'}</span>
               </button>
@@ -1493,7 +1493,7 @@ export function McpDashboard({
             <button
               type="button"
               onClick={() => handleCopyEdgeMcpPrompt(selectedEdge)}
-              className="btn-secondary h-7.5 px-2.5 text-[11.5px]"
+              className="btn-secondary h-7.5 px-2.5 text-[12px]"
             >
               <ClipboardCopy className="h-3.5 w-3.5" />
               <span>{vi ? 'Copy lệnh MCP' : 'Copy MCP'}</span>
@@ -1512,7 +1512,7 @@ export function McpDashboard({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className="inline-block px-2 py-0.5 text-[10.5px] font-medium"
+                    className="inline-block px-2 py-0.5 text-[12px] font-medium"
                     style={{
                       background: nodeTypePillStyle(selectedNode.type).bg,
                       color: nodeTypePillStyle(selectedNode.type).fg,
@@ -1523,7 +1523,7 @@ export function McpDashboard({
                   </span>
                   {nodeClusterId !== undefined && (
                     <span
-                      className="inline-block px-1.5 py-0.5 font-mono text-[10px] font-medium"
+                      className="inline-block px-1.5 py-0.5 font-mono text-[12px] font-medium"
                       style={{ background: 'var(--tint-primary-bg)', color: 'var(--tint-primary-fg)', borderRadius: 'var(--radius-xs)' }}
                     >
                       {vi ? `Cụm #${nodeClusterId}` : `Cluster #${nodeClusterId}`}
@@ -1538,7 +1538,7 @@ export function McpDashboard({
                 <button
                   type="button"
                   onClick={() => handleCopyNodeMcpPrompt(selectedNode)}
-                  className="btn-secondary h-7 px-2 text-[10.5px]"
+                  className="btn-secondary h-7 px-2 text-[12px]"
                   title={vi ? 'Copy lệnh MCP mở rộng thực thể này' : 'Copy MCP prompt to expand node'}
                 >
                   <ClipboardCopy className="h-3 w-3" />
@@ -1548,16 +1548,15 @@ export function McpDashboard({
                   <>
                     <button
                       onClick={() => handleDeleteNode(selectedNode.id)}
-                      className="px-2 py-0.5 text-[11px] font-medium"
+                      className="rounded-full px-2.5 py-0.5 text-[12px] font-medium"
                       style={{
                         background: 'var(--color-semantic-error)',
-                        color: 'var(--color-on-primary)',
-                        borderRadius: 'var(--radius-xs)',
+                        color: '#ffffff',
                       }}
                     >
                       {vi ? 'Xóa' : 'Delete'}
                     </button>
-                    <button onClick={() => setConfirmDeleteNodeId(null)} className="px-1.5 py-0.5 text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                    <button onClick={() => setConfirmDeleteNodeId(null)} className="px-1.5 py-0.5 text-[12px]" style={{ color: 'var(--color-muted)' }}>
                       {vi ? 'Hủy' : 'Cancel'}
                     </button>
                   </>
@@ -1598,7 +1597,7 @@ export function McpDashboard({
                 <select
                   value={mergeTargetId}
                   onChange={(e) => setMergeTargetId(e.target.value)}
-                  className="min-w-0 flex-1 border px-2 py-1 text-[11px] outline-none"
+                  className="min-w-0 flex-1 border px-2 py-1 text-[12px] outline-none"
                   style={{
                     background: 'var(--color-canvas)',
                     borderColor: 'var(--color-hairline)',
@@ -1619,7 +1618,7 @@ export function McpDashboard({
                   type="button"
                   onClick={handleMergeSelectedNode}
                   disabled={!mergeTargetId || mergingNode}
-                  className="btn-secondary h-7 px-2 text-[11px] disabled:opacity-40"
+                  className="btn-secondary h-7 px-2 text-[12px] disabled:opacity-40"
                 >
                   {mergingNode ? '...' : vi ? 'Gộp' : 'Merge'}
                 </button>
@@ -1628,7 +1627,7 @@ export function McpDashboard({
           </div>
 
           <div className="divide-y" style={{ borderColor: 'var(--color-hairline)' }}>
-            <div className="pb-1.5 text-[11px] font-medium" style={{ color: 'var(--color-muted)' }}>
+            <div className="pb-1.5 text-[12px] font-medium" style={{ color: 'var(--color-muted)' }}>
               {vi ? `Liên kết trực tiếp (${selectedNodeEdges.length})` : `Connected links (${selectedNodeEdges.length})`}
             </div>
             {selectedNodeEdges.map(({ edge, other, dir }) => {
@@ -1641,14 +1640,14 @@ export function McpDashboard({
                         <button
                           type="button"
                           onClick={() => handleSelectEdgeClean(edge.id)}
-                          className="font-mono text-[10.5px] hover:underline"
+                          className="font-mono text-[12px] hover:underline"
                           style={{ color: 'var(--color-primary)' }}
                         >
                           {dir === 'out' ? `-> ${edge.relation}` : `<- ${edge.relation}`}
                         </button>
                         {edge.status !== 'VERIFIED' && (
                           <span
-                            className="px-1 py-0.5 text-[9.5px] font-medium"
+                            className="px-1 py-0.5 text-[12px] font-medium"
                             style={{ background: 'var(--tint-warn-bg)', color: 'var(--tint-warn-fg)', borderRadius: 'var(--radius-xs)' }}
                           >
                             {edge.status}
@@ -1666,11 +1665,10 @@ export function McpDashboard({
                     {confirmDeleteEdgeId === edge.id ? (
                       <button
                         onClick={() => handleDeleteEdge(edge.id)}
-                        className="px-1.5 py-0.5 text-[10px]"
+                        className="rounded-full px-2 py-0.5 text-[12px] font-medium"
                         style={{
                           background: 'var(--color-semantic-error)',
-                          color: 'var(--color-on-primary)',
-                          borderRadius: 'var(--radius-xs)',
+                          color: '#ffffff',
                         }}
                       >
                         {vi ? 'Xóa' : 'Delete'}
@@ -1682,7 +1680,7 @@ export function McpDashboard({
                     )}
                   </div>
                   {edge.evidence_quote && (
-                    <div className="mt-1 text-[11px] leading-snug" style={{ color: 'var(--color-body)' }}>
+                    <div className="mt-1 text-[12px] leading-snug" style={{ color: 'var(--color-body)' }}>
                       "{edge.evidence_quote}"
                     </div>
                   )}
@@ -1691,7 +1689,7 @@ export function McpDashboard({
                       href={ext}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-1 inline-flex items-center gap-1 font-mono text-[10px] hover:underline"
+                      className="mt-1 inline-flex items-center gap-1 font-mono text-[12px] hover:underline"
                       style={{ color: 'var(--color-muted)' }}
                     >
                       <span>{formatHostname(ext)}</span>
@@ -1719,7 +1717,7 @@ export function McpDashboard({
               onClick={() => handleSelectPredictionClean(topPred)}
               className="min-w-0 flex-1 text-left"
             >
-              <div className="flex items-center gap-1 text-[10.5px] font-semibold" style={{ color: 'var(--tint-purple-fg)' }}>
+              <div className="flex items-center gap-1 text-[12px] font-semibold" style={{ color: 'var(--tint-purple-fg)' }}>
                 <Sparkles className="h-3 w-3 shrink-0" />
                 <span>
                   {vi ? `Gợi ý nối ẩn (${Math.round(topPred.predicted_probability * 100)}%)` : `Top predicted link`}
@@ -1735,7 +1733,7 @@ export function McpDashboard({
                 setStudioTab('predictions')
                 setFullGraphOpen(true)
               }}
-              className="btn-secondary h-7 px-2 text-[10.5px]"
+              className="btn-secondary h-7 px-2 text-[12px]"
             >
               {vi ? `Xem ${graphIntel?.predicted_hidden_links.length}` : 'View all'}
             </button>
@@ -1760,12 +1758,12 @@ export function McpDashboard({
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <span
-                    className="px-1.5 py-0.5 text-[10px] font-medium"
+                    className="px-1.5 py-0.5 text-[12px] font-medium"
                     style={{ background: pill.bg, color: pill.fg, borderRadius: 'var(--radius-xs)' }}
                   >
                     {nodeTypeLabel(n.type, vi)}
                   </span>
-                  <span className="tabular-nums font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                  <span className="tabular-nums font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                     {degreeMap.get(n.id) || 0}
                   </span>
                 </span>
@@ -1779,29 +1777,28 @@ export function McpDashboard({
 
   return (
     <div
-      className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
+      className="relative z-10 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
       onClick={() => {
         if (exportMenuOpen) setExportMenuOpen(false)
       }}
     >
       <div className="@container mx-auto flex w-full max-w-[1360px] flex-col gap-5">
-        {/* 1. Luminous Case Hero Banner */}
+        {/* 1. Gemini Tonal Case Hero Card */}
         <section
           className="surface-elevated relative px-6 py-5"
           style={{
             background: 'var(--hero-bg)',
-            borderRadius: 'var(--radius-xl)',
+            borderRadius: 'var(--radius-md)',
           }}
         >
           <div className="flex flex-col justify-between gap-3.5 @[860px]:flex-row @[860px]:items-center">
             <div className="flex min-w-0 items-start gap-4">
               <div
-                className="grid h-12 w-12 shrink-0 place-items-center text-[16px] font-bold tracking-tight"
+                className="grid h-12 w-12 shrink-0 place-items-center rounded-full text-[16px] font-medium"
                 style={{
-                  background: 'var(--color-brand-gradient)',
+                  background: 'var(--color-primary-solid)',
                   color: 'var(--color-on-primary)',
-                  borderRadius: 'var(--radius-lg)',
-                  boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.25), 0 6px 16px -4px oklch(0.50 0.19 264 / 0.36)',
+                  boxShadow: 'none',
                 }}
               >
                 {getMonogram(workspace?.name || 'Dupin')}
@@ -1809,11 +1806,14 @@ export function McpDashboard({
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="truncate text-[18.5px] font-semibold tracking-[-0.02em]" style={{ color: 'var(--color-ink)' }}>
+                  <h2
+                    className="truncate text-[24px] leading-[32px]"
+                    style={{ color: 'var(--color-ink)', fontWeight: 350, letterSpacing: 0 }}
+                  >
                     {workspace?.name || (vi ? 'Hồ sơ điều tra' : 'Investigation')}
                   </h2>
                   <span
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-0.5 text-[11px] font-medium"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-0.5 text-[12px] font-medium"
                     style={{
                       background: isLiveRecent ? 'var(--tint-success-bg)' : 'var(--tint-primary-bg)',
                       color: isLiveRecent ? 'var(--tint-success-fg)' : 'var(--tint-primary-fg)',
@@ -1833,12 +1833,10 @@ export function McpDashboard({
                   {wsId && (
                     <button
                       onClick={() => copyText(wsId, vi ? `Đã copy mã hồ sơ: ${wsId}` : `Copied ID: ${wsId}`)}
-                      className="agy-menu-item inline-flex shrink-0 items-center gap-1 whitespace-nowrap border px-2 py-0.5 font-mono text-[11px]"
+                      className="agy-menu-item inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-[12px]"
                       style={{
-                        background: 'var(--color-surface-card)',
-                        borderColor: 'var(--color-hairline)',
-                        color: 'var(--color-body)',
-                        borderRadius: 'var(--radius-xs)',
+                        background: 'var(--color-surface-chip)',
+                        color: 'var(--color-ink)',
                       }}
                       title={vi ? `Copy toàn bộ ID (${wsId})` : `Copy full ID (${wsId})`}
                     >
@@ -1857,7 +1855,7 @@ export function McpDashboard({
                           className="h-full transition-all"
                           style={{
                             width: `${dossierStats.pct}%`,
-                            background: 'linear-gradient(90deg, var(--color-semantic-success), var(--color-primary))',
+                            background: 'var(--color-semantic-success)',
                             borderRadius: 'var(--radius-pill)',
                           }}
                         />
@@ -1875,7 +1873,7 @@ export function McpDashboard({
             <div className="flex shrink-0 flex-wrap items-center gap-2 @[860px]:flex-nowrap">
               <button
                 onClick={onToggleAutoSync}
-                className="btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
+                className="btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-[12px]"
                 style={{
                   background: autoSync ? 'var(--color-surface-strong)' : 'var(--color-surface-card)',
                 }}
@@ -1936,7 +1934,7 @@ export function McpDashboard({
                         <FileText className="h-3.5 w-3.5" style={{ color: 'var(--color-primary)' }} />
                         <span>{vi ? 'Xuất PDF mới (AI tổng hợp)' : 'Generate AI Case PDF'}</span>
                       </span>
-                      <span className="font-mono text-[10px]" style={{ color: 'var(--color-muted)' }}>
+                      <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         .pdf
                       </span>
                     </button>
@@ -1974,7 +1972,7 @@ export function McpDashboard({
                         style={{ color: 'var(--color-body)', borderRadius: 'var(--radius-sm)' }}
                       >
                         <span>{lbl}</span>
-                        <span className="font-mono text-[10px]" style={{ color: 'var(--color-muted)' }}>
+                        <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                           {ext}
                         </span>
                       </button>
@@ -2004,7 +2002,7 @@ export function McpDashboard({
               <span className="text-[26px] font-semibold tracking-tight leading-none" style={{ color: 'var(--color-ink)' }}>
                 {dossierStats.total}
               </span>
-              <span className="text-[11.5px] font-medium" style={{ color: 'var(--tint-success-fg)' }}>
+              <span className="text-[12px] font-medium" style={{ color: 'var(--tint-success-fg)' }}>
                 {dossierStats.fact} {vi ? 'xác nhận' : 'verified'}
               </span>
             </div>
@@ -2039,7 +2037,7 @@ export function McpDashboard({
               <span className="text-[26px] font-semibold tracking-tight leading-none" style={{ color: 'var(--color-ink)' }}>
                 {nodes.length}
               </span>
-              <span className="text-[11.5px]" style={{ color: 'var(--color-muted)' }}>
+              <span className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                 {edges.length} {vi ? 'liên kết' : 'links'}
               </span>
             </div>
@@ -2080,7 +2078,7 @@ export function McpDashboard({
               <span className="text-[26px] font-semibold tracking-tight leading-none" style={{ color: 'var(--color-ink)' }}>
                 {uniqueSources.length}
               </span>
-              <span className="text-[11.5px]" style={{ color: 'var(--color-muted)' }}>
+              <span className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                 {vi ? 'URL hợp lệ' : 'verified URLs'}
               </span>
             </div>
@@ -2092,7 +2090,7 @@ export function McpDashboard({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className="truncate px-2 py-0.5 font-mono text-[10px] hover:underline"
+                  className="truncate px-2 py-0.5 font-mono text-[12px] hover:underline"
                   style={{
                     background: s.tier === 'official' ? 'var(--tint-success-bg)' : 'var(--color-canvas-soft)',
                     color: s.tier === 'official' ? 'var(--tint-success-fg)' : 'var(--color-body)',
@@ -2103,7 +2101,7 @@ export function McpDashboard({
                 </a>
               ))}
               {uniqueSources.length > 0 && (
-                <span className="ml-auto shrink-0 whitespace-nowrap text-[10.5px] font-medium" style={{ color: 'var(--color-primary)' }}>
+                <span className="ml-auto shrink-0 whitespace-nowrap text-[12px] font-medium" style={{ color: 'var(--color-primary)' }}>
                   {vi ? 'Kiểm tra' : 'Audit'}
                 </span>
               )}
@@ -2126,7 +2124,7 @@ export function McpDashboard({
               <span className="text-[26px] font-semibold tracking-tight leading-none" style={{ color: 'var(--color-ink)' }}>
                 {matchedExports.length || savedExports.length}
               </span>
-              <span className="text-[11.5px]" style={{ color: 'var(--color-muted)' }}>
+              <span className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                 PDF · {mcpEvents.length} {vi ? 'lệnh MCP' : 'MCP calls'}
               </span>
             </div>
@@ -2134,14 +2132,14 @@ export function McpDashboard({
               {latestMatchedPdf ? (
                 <button
                   onClick={() => setPreviewPdf(latestMatchedPdf)}
-                  className="inline-flex items-center gap-1.5 text-[11.5px] font-medium hover:underline"
+                  className="inline-flex items-center gap-1.5 text-[12px] font-medium hover:underline"
                   style={{ color: 'var(--color-primary)' }}
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>{vi ? 'Mở PDF mới nhất' : 'Preview latest PDF'}</span>
                 </button>
               ) : (
-                <span className="text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                <span className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                   {vi ? 'Chưa có file PDF đã lưu' : 'No saved PDF yet'}
                 </span>
               )}
@@ -2158,12 +2156,12 @@ export function McpDashboard({
                 <h3 className="truncate text-[13.5px] font-semibold" style={{ color: 'var(--color-ink)' }}>
                   {vi ? 'Mạng liên kết tương tác' : 'Interactive network'}
                 </h3>
-                <span className="tabular-nums shrink-0 font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                <span className="tabular-nums shrink-0 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                   {displayedNodes.length} · {displayedEdges.length}
                 </span>
               </div>
               <div
-                className="flex shrink-0 items-center gap-0.5 p-0.5 text-[10.5px]"
+                className="flex shrink-0 items-center gap-0.5 p-0.5 text-[12px]"
                 style={{ background: 'var(--color-canvas-soft)', borderRadius: 'var(--radius-sm)' }}
               >
                 <button
@@ -2198,7 +2196,7 @@ export function McpDashboard({
               <button
                 type="button"
                 onClick={() => setShowPredictions((v) => !v)}
-                className="inline-flex h-6.5 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-[10.5px] font-medium transition-colors"
+                className="inline-flex h-6.5 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-[12px] font-medium transition-colors"
                 style={{
                   background: showPredictions ? 'var(--tint-purple-bg)' : 'var(--color-canvas-soft)',
                   color: showPredictions ? 'var(--tint-purple-fg)' : 'var(--color-muted)',
@@ -2215,7 +2213,7 @@ export function McpDashboard({
               <button
                 type="button"
                 onClick={() => setColorByCommunity((v) => !v)}
-                className="inline-flex h-6.5 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-[10.5px] font-medium transition-colors"
+                className="inline-flex h-6.5 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-[12px] font-medium transition-colors"
                 style={{
                   background: colorByCommunity ? 'var(--tint-primary-bg)' : 'var(--color-canvas-soft)',
                   color: colorByCommunity ? 'var(--tint-primary-fg)' : 'var(--color-muted)',
@@ -2236,7 +2234,7 @@ export function McpDashboard({
                     setStudioTab('verify')
                     setFullGraphOpen(true)
                   }}
-                  className="inline-flex h-6.5 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-[10.5px] font-medium transition-colors"
+                  className="inline-flex h-6.5 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-[12px] font-medium transition-colors"
                   style={{
                     background: 'var(--tint-warn-bg)',
                     color: 'var(--tint-warn-fg)',
@@ -2256,7 +2254,7 @@ export function McpDashboard({
                   type="button"
                   onClick={handleCopyGraphIntelMcpPrompt}
                   disabled={!wsId}
-                  className="btn-secondary h-6.5 px-2 text-[10.5px] disabled:opacity-40"
+                  className="btn-secondary h-6.5 px-2 text-[12px] disabled:opacity-40"
                   title={vi ? 'Copy lệnh MCP phân tích & mở rộng đồ thị' : 'Copy Graph Intelligence MCP prompt'}
                 >
                   <ClipboardCopy className="h-3 w-3 shrink-0" />
@@ -2265,7 +2263,7 @@ export function McpDashboard({
                 <button
                   type="button"
                   onClick={() => setFullGraphOpen(true)}
-                  className="btn-secondary h-6.5 px-2 text-[10.5px]"
+                  className="btn-secondary h-6.5 px-2 text-[12px]"
                   title={vi ? 'Mở Graph Studio toàn màn hình' : 'Open Full Graph Studio'}
                 >
                   <Maximize2 className="h-3 w-3 shrink-0" />
@@ -2285,7 +2283,7 @@ export function McpDashboard({
                 value={pathSource}
                 onChange={(e) => setPathSource(e.target.value)}
                 placeholder={vi ? 'Thực thể nguồn...' : 'Source entity...'}
-                className="h-7 min-w-[96px] flex-1 border px-2 text-[11px] outline-none"
+                className="h-7 min-w-[96px] flex-1 border px-2 text-[12px] outline-none"
                 style={{
                   background: 'var(--color-surface-card)',
                   borderColor: 'var(--color-hairline)',
@@ -2298,7 +2296,7 @@ export function McpDashboard({
                 value={pathTarget}
                 onChange={(e) => setPathTarget(e.target.value)}
                 placeholder={vi ? 'Thực thể đích...' : 'Target entity...'}
-                className="h-7 min-w-[96px] flex-1 border px-2 text-[11px] outline-none"
+                className="h-7 min-w-[96px] flex-1 border px-2 text-[12px] outline-none"
                 style={{
                   background: 'var(--color-surface-card)',
                   borderColor: 'var(--color-hairline)',
@@ -2309,7 +2307,7 @@ export function McpDashboard({
               <button
                 type="submit"
                 disabled={findingPath || !pathSource.trim() || !pathTarget.trim()}
-                className="btn-primary h-7 shrink-0 whitespace-nowrap px-2.5 text-[11px] disabled:opacity-40"
+                className="btn-primary h-7 shrink-0 whitespace-nowrap px-2.5 text-[12px] disabled:opacity-40"
               >
                 {findingPath ? '...' : vi ? 'Tìm nối ẩn' : 'Find path'}
               </button>
@@ -2328,7 +2326,7 @@ export function McpDashboard({
 
             {pathResult && (
               <div
-                className="border-b px-3 py-2 text-[11px]"
+                className="border-b px-3 py-2 text-[12px]"
                 style={{
                   borderColor: 'var(--color-hairline)',
                   background: pathResult.path_count > 0 ? 'var(--tint-success-bg)' : 'var(--tint-warn-bg)',
@@ -2350,7 +2348,7 @@ export function McpDashboard({
                               key={idx}
                               type="button"
                               onClick={() => setActivePathIdx(idx)}
-                              className="px-1.5 py-0.5 text-[10px]"
+                              className="px-1.5 py-0.5 text-[12px]"
                               style={{
                                 background: idx === activePathIdx ? 'var(--color-surface-card)' : 'transparent',
                                 borderRadius: 'var(--radius-xs)',
@@ -2363,7 +2361,7 @@ export function McpDashboard({
                       )}
                     </div>
                     {activeHighlightedPath && (
-                      <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+                      <div className="flex flex-wrap items-center gap-1 text-[12px]">
                         {activeHighlightedPath.nodes.map((nd, idx) => (
                           <span key={`${nd.id}-${idx}`} className="inline-flex items-center gap-1">
                             <span
@@ -2373,7 +2371,7 @@ export function McpDashboard({
                               {nd.label}
                             </span>
                             {idx < activeHighlightedPath.steps.length && (
-                              <span className="inline-flex items-center gap-0.5 font-mono text-[10px] opacity-85">
+                              <span className="inline-flex items-center gap-0.5 font-mono text-[12px] opacity-85">
                                 <ArrowRight className="h-2.5 w-2.5 shrink-0" />
                                 <span>{activeHighlightedPath.steps[idx].relation.replace(/_/g, ' ').toLowerCase()}</span>
                                 <ArrowRight className="h-2.5 w-2.5 shrink-0" />
@@ -2425,7 +2423,7 @@ export function McpDashboard({
                   <button
                     key={k}
                     onClick={() => setNodeTypeFilter(k)}
-                    className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-medium transition-colors"
+                    className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[12px] font-medium transition-colors"
                     style={{
                       background: active ? 'var(--color-surface-strong)' : 'transparent',
                       color: active ? 'var(--color-ink)' : 'var(--color-muted)',
@@ -2443,7 +2441,7 @@ export function McpDashboard({
                     setSelectedEdgeId(null)
                     setSelectedPrediction(null)
                   }}
-                  className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-medium"
+                  className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[12px] font-medium"
                   style={{ color: 'var(--color-primary)' }}
                 >
                   <X className="h-3 w-3" />
@@ -2475,7 +2473,7 @@ export function McpDashboard({
                 >
                   <button
                     onClick={() => setDossierViewMode('cards')}
-                    className="inline-flex h-5.5 items-center gap-1 px-2 text-[11px] font-medium"
+                    className="inline-flex h-5.5 items-center gap-1 px-2 text-[12px] font-medium"
                     style={{
                       background: dossierViewMode === 'cards' ? 'var(--color-surface-card)' : 'transparent',
                       color: dossierViewMode === 'cards' ? 'var(--color-ink)' : 'var(--color-muted)',
@@ -2487,7 +2485,7 @@ export function McpDashboard({
                   </button>
                   <button
                     onClick={() => setDossierViewMode('table')}
-                    className="inline-flex h-5.5 items-center gap-1 px-2 text-[11px] font-medium"
+                    className="inline-flex h-5.5 items-center gap-1 px-2 text-[12px] font-medium"
                     style={{
                       background: dossierViewMode === 'table' ? 'var(--color-surface-card)' : 'transparent',
                       color: dossierViewMode === 'table' ? 'var(--color-ink)' : 'var(--color-muted)',
@@ -2502,7 +2500,7 @@ export function McpDashboard({
                 <button
                   onClick={() => setAddFormOpen((v) => !v)}
                   disabled={!wsId}
-                  className="btn-secondary inline-flex h-7 items-center gap-1 px-2.5 text-[11.5px] disabled:opacity-40"
+                  className="btn-secondary inline-flex h-7 items-center gap-1 px-2.5 text-[12px] disabled:opacity-40"
                 >
                   <Plus className="h-3.5 w-3.5" style={{ color: 'var(--color-primary)' }} />
                   <span>{vi ? 'Thêm ghi chú' : 'Add note'}</span>
@@ -2517,7 +2515,7 @@ export function McpDashboard({
                 style={{ borderColor: 'var(--color-hairline)', background: 'var(--color-canvas-soft)' }}
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-medium" style={{ color: 'var(--color-body)' }}>
+                  <span className="text-[12px] font-medium" style={{ color: 'var(--color-body)' }}>
                     {vi ? 'Trạng thái:' : 'Status:'}
                   </span>
                   {(
@@ -2531,7 +2529,7 @@ export function McpDashboard({
                       type="button"
                       key={lbl}
                       onClick={() => setNewPrefix(val)}
-                      className="border px-2 py-0.5 text-[11px]"
+                      className="border px-2 py-0.5 text-[12px]"
                       style={{
                         background: newPrefix === val ? 'var(--color-surface-strong)' : 'var(--color-surface-card)',
                         borderColor: 'var(--color-hairline-strong)',
@@ -2561,7 +2559,7 @@ export function McpDashboard({
                     value={newUrl}
                     onChange={(e) => setNewUrl(e.target.value)}
                     placeholder={vi ? 'Đường dẫn nguồn https://... (tùy chọn)' : 'Source URL (optional)'}
-                    className="h-8 border px-2.5 font-mono text-[11px] outline-none"
+                    className="h-8 border px-2.5 font-mono text-[12px] outline-none"
                     style={{
                       background: 'var(--color-surface-card)',
                       borderColor: 'var(--color-hairline)',
@@ -2661,7 +2659,7 @@ export function McpDashboard({
                       <button
                         key={k}
                         onClick={() => setEpistemicFilter(k)}
-                        className="tabular-nums shrink-0 whitespace-nowrap px-2 py-1 text-[11px] font-medium transition-colors"
+                        className="tabular-nums shrink-0 whitespace-nowrap px-2 py-1 text-[12px] font-medium transition-colors"
                         style={{
                           background: active ? 'var(--color-surface-strong)' : 'transparent',
                           color: active ? 'var(--color-ink)' : 'var(--color-muted)',
@@ -2676,7 +2674,7 @@ export function McpDashboard({
               </div>
 
               {(uniqueSubjects.length > 0 || selectedNode) && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                   <button
                     onClick={() => setSubjectFilter('ALL')}
                     className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap border px-2 py-0.5"
@@ -2736,7 +2734,7 @@ export function McpDashboard({
               )}
 
               {timelineMilestones.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-0.5 text-[11px]">
+                <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-0.5 text-[12px]">
                   <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium" style={{ color: 'var(--color-muted)' }}>
                     <Calendar className="h-3 w-3 shrink-0" />
                     <span>{vi ? 'Mốc thời gian:' : 'Timeline:'}</span>
@@ -2748,7 +2746,7 @@ export function McpDashboard({
                         key={m.year}
                         type="button"
                         onClick={() => setYearFilter((prev) => (prev === m.year ? null : m.year))}
-                        className="tabular-nums shrink-0 whitespace-nowrap border px-2 py-0.5 font-mono text-[10.5px] transition-colors"
+                        className="tabular-nums shrink-0 whitespace-nowrap border px-2 py-0.5 font-mono text-[12px] transition-colors"
                         style={{
                           background: active ? 'var(--tint-primary-bg)' : 'var(--color-canvas)',
                           borderColor: active ? 'var(--color-primary)' : 'var(--color-hairline)',
@@ -2764,7 +2762,7 @@ export function McpDashboard({
                     <button
                       type="button"
                       onClick={() => setYearFilter(null)}
-                      className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap px-1.5 py-0.5 text-[10.5px] font-medium hover:underline"
+                      className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap px-1.5 py-0.5 text-[12px] font-medium hover:underline"
                       style={{ color: 'var(--color-primary)' }}
                     >
                       <X className="h-2.5 w-2.5 shrink-0" />
@@ -2790,7 +2788,7 @@ export function McpDashboard({
               ) : dossierViewMode === 'table' ? (
                 <table className="w-full border-collapse text-left text-[12px]">
                   <thead
-                    className="sticky top-0 border-b text-[11px] font-medium"
+                    className="sticky top-0 border-b text-[12px] font-medium"
                     style={{
                       background: 'var(--color-canvas-soft)',
                       borderColor: 'var(--color-hairline)',
@@ -2812,17 +2810,17 @@ export function McpDashboard({
                         <tr key={it.id} className="agy-menu-item align-top" style={{ borderColor: 'var(--color-hairline)' }}>
                           <td className="px-3.5 py-2.5 whitespace-nowrap">
                             {tag === 'FACT' && (
-                              <span className="px-1.5 py-0.5 text-[10px] font-medium" style={{ background: 'var(--tint-success-bg)', color: 'var(--tint-success-fg)', borderRadius: 'var(--radius-xs)' }}>
+                              <span className="px-1.5 py-0.5 text-[12px] font-medium" style={{ background: 'var(--tint-success-bg)', color: 'var(--tint-success-fg)', borderRadius: 'var(--radius-xs)' }}>
                                 {vi ? 'Xác nhận' : 'Verified'}
                               </span>
                             )}
                             {tag === 'INFERENCE' && (
-                              <span className="px-1.5 py-0.5 text-[10px] font-medium" style={{ background: 'var(--tint-warn-bg)', color: 'var(--tint-warn-fg)', borderRadius: 'var(--radius-xs)' }}>
+                              <span className="px-1.5 py-0.5 text-[12px] font-medium" style={{ background: 'var(--tint-warn-bg)', color: 'var(--tint-warn-fg)', borderRadius: 'var(--radius-xs)' }}>
                                 {vi ? 'Suy luận' : 'Inferred'}
                               </span>
                             )}
                             {tag === 'VERIFY' && (
-                              <span className="px-1.5 py-0.5 text-[10px] font-medium" style={{ background: 'var(--tint-error-bg)', color: 'var(--tint-error-fg)', borderRadius: 'var(--radius-xs)' }}>
+                              <span className="px-1.5 py-0.5 text-[12px] font-medium" style={{ background: 'var(--tint-error-bg)', color: 'var(--tint-error-fg)', borderRadius: 'var(--radius-xs)' }}>
                                 {vi ? 'Kiểm tra' : 'Check'}
                               </span>
                             )}
@@ -2830,7 +2828,7 @@ export function McpDashboard({
                           <td className="px-3 py-2.5 font-medium" style={{ color: 'var(--color-ink)' }}>
                             {it.field_key}
                             {it.subject_name && (
-                              <div className="mt-0.5 text-[10.5px] font-normal" style={{ color: 'var(--color-muted)' }}>
+                              <div className="mt-0.5 text-[12px] font-normal" style={{ color: 'var(--color-muted)' }}>
                                 {it.subject_name}
                               </div>
                             )}
@@ -2838,7 +2836,7 @@ export function McpDashboard({
                           <td className="px-3 py-2.5 leading-relaxed" style={{ color: 'var(--color-body)' }}>
                             {stripEpistemicTag(it.field_value)}
                           </td>
-                          <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[10.5px]">
+                          <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[12px]">
                             {ext ? (
                               <a href={ext} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: 'var(--color-primary)' }}>
                                 {formatHostname(ext)}
@@ -2900,10 +2898,10 @@ export function McpDashboard({
                               }}
                             />
                             <div className="flex justify-end gap-1.5">
-                              <button onClick={() => setEditingId(null)} className="btn-secondary h-7 px-2 text-[11px]">
+                              <button onClick={() => setEditingId(null)} className="btn-secondary h-7 px-2 text-[12px]">
                                 {vi ? 'Hủy' : 'Cancel'}
                               </button>
-                              <button onClick={() => handleSaveInlineEdit(it.id)} className="btn-primary h-7 px-2.5 text-[11px]">
+                              <button onClick={() => handleSaveInlineEdit(it.id)} className="btn-primary h-7 px-2.5 text-[12px]">
                                 <Check className="inline h-3 w-3" /> {vi ? 'Lưu' : 'Save'}
                               </button>
                             </div>
@@ -2914,7 +2912,7 @@ export function McpDashboard({
                               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                 {tag === 'FACT' && (
                                   <span
-                                    className="px-2 py-0.5 text-[10.5px] font-medium"
+                                    className="px-2 py-0.5 text-[12px] font-medium"
                                     style={{ background: 'var(--tint-success-bg)', color: 'var(--tint-success-fg)', borderRadius: 'var(--radius-xs)' }}
                                   >
                                     {vi ? 'Đã xác nhận' : 'Verified'}
@@ -2922,7 +2920,7 @@ export function McpDashboard({
                                 )}
                                 {tag === 'INFERENCE' && (
                                   <span
-                                    className="px-2 py-0.5 text-[10.5px] font-medium"
+                                    className="px-2 py-0.5 text-[12px] font-medium"
                                     style={{ background: 'var(--tint-warn-bg)', color: 'var(--tint-warn-fg)', borderRadius: 'var(--radius-xs)' }}
                                   >
                                     {vi ? 'Suy luận' : 'Inferred'}
@@ -2930,7 +2928,7 @@ export function McpDashboard({
                                 )}
                                 {tag === 'VERIFY' && (
                                   <span
-                                    className="px-2 py-0.5 text-[10.5px] font-medium"
+                                    className="px-2 py-0.5 text-[12px] font-medium"
                                     style={{ background: 'var(--tint-error-bg)', color: 'var(--tint-error-fg)', borderRadius: 'var(--radius-xs)' }}
                                   >
                                     {vi ? 'Cần kiểm tra' : 'Needs check'}
@@ -2940,7 +2938,7 @@ export function McpDashboard({
                                   {it.field_key}
                                 </span>
                                 {it.subject_name && (
-                                  <span className="text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                                  <span className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                     · {it.subject_name}
                                     {it.subject_relation ? ` (${it.subject_relation})` : ''}
                                   </span>
@@ -2956,7 +2954,7 @@ export function McpDashboard({
                                         vi ? 'Đã copy lệnh kiểm tra cho Agent' : 'Copied check prompt',
                                       )
                                     }
-                                    className="border px-2 py-0.5 text-[10.5px] font-medium"
+                                    className="border px-2 py-0.5 text-[12px] font-medium"
                                     style={{
                                       background: 'var(--tint-primary-bg)',
                                       borderColor: 'transparent',
@@ -3003,7 +3001,7 @@ export function McpDashboard({
                                     href={ext}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 font-mono text-[10.5px] hover:underline"
+                                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 font-mono text-[12px] hover:underline"
                                     style={{
                                       background: 'var(--color-canvas-soft)',
                                       color: 'var(--color-body)',
@@ -3018,7 +3016,7 @@ export function McpDashboard({
                                       href={snap.view_url}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 font-mono text-[10px] font-medium hover:underline"
+                                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 font-mono text-[12px] font-medium hover:underline"
                                       style={{
                                         background: 'var(--tint-success-bg)',
                                         color: 'var(--tint-success-fg)',
@@ -3034,7 +3032,7 @@ export function McpDashboard({
                                       <button
                                         onClick={() => handleArchiveSource(ext, it.field_key)}
                                         disabled={archivingUrl === ext}
-                                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[10px] font-medium transition-colors hover:underline disabled:opacity-50"
+                                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[12px] font-medium transition-colors hover:underline disabled:opacity-50"
                                         style={{
                                           background: 'var(--tint-info-bg)',
                                           color: 'var(--tint-info-fg)',
@@ -3073,7 +3071,7 @@ export function McpDashboard({
                 {vi ? 'Liên kết chéo giữa các chuyên án' : 'Cross-case links'}
               </h3>
               <span
-                className="tabular-nums px-1.5 py-0.5 text-[10.5px] font-medium"
+                className="tabular-nums px-1.5 py-0.5 text-[12px] font-medium"
                 style={{
                   background: crossLinks.length > 0 ? 'var(--tint-primary-bg)' : 'var(--color-canvas-soft)',
                   color: crossLinks.length > 0 ? 'var(--tint-primary-fg)' : 'var(--color-muted)',
@@ -3083,7 +3081,7 @@ export function McpDashboard({
                 {crossLinks.length}
               </span>
             </div>
-            <span className="text-[11px]" style={{ color: 'var(--color-muted)' }}>
+            <span className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
               {vi
                 ? 'Tự động phát hiện MST, thực thể, ORCID và nguồn trùng khớp trong cơ sở dữ liệu'
                 : 'Shared entities, Tax IDs, ORCIDs and URLs across workspaces'}
@@ -3097,30 +3095,26 @@ export function McpDashboard({
                 : 'No overlapping entities or Tax IDs detected with other workspaces yet.'}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
+            <div className="divide-y" style={{ borderColor: 'var(--color-hairline)' }}>
               {crossLinks.slice(0, 6).map((lk) => (
                 <div
                   key={lk.target_workspace_id}
-                  className="flex flex-col justify-between gap-2.5 border p-3.5"
-                  style={{
-                    borderColor: 'var(--color-hairline)',
-                    background: 'var(--color-canvas-soft)',
-                    borderRadius: 'var(--radius-md)',
-                  }}
+                  className="agy-menu-item flex flex-col gap-2.5 px-4 py-3.5"
+                  style={{ borderColor: 'var(--color-hairline)' }}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="truncate text-[13px] font-semibold" style={{ color: 'var(--color-ink)' }}>
                         {lk.target_workspace_name}
                       </div>
-                      <div className="tabular-nums mt-0.5 font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                      <div className="tabular-nums mt-0.5 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         {lk.match_count} {vi ? 'điểm giao cắt' : 'shared anchors'} · score {lk.match_score}
                       </div>
                     </div>
                     {onSelectWorkspace && (
                       <button
                         onClick={() => onSelectWorkspace(lk.target_workspace_id)}
-                        className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 px-2.5 text-[11px]"
+                        className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 px-2.5 text-[12px]"
                       >
                         <span>{vi ? 'Mở chuyên án' : 'Open case'}</span>
                         <ArrowRight className="h-3 w-3" />
@@ -3162,7 +3156,7 @@ export function McpDashboard({
                       return (
                         <span
                           key={`${anc.kind}-${anc.normalized}-${aIdx}`}
-                          className="inline-flex max-w-full items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium"
+                          className="inline-flex max-w-full items-center gap-1 px-2 py-0.5 text-[12px] font-medium"
                           style={{ background: bg, color: fg, borderRadius: 'var(--radius-sm)' }}
                           title={`${anc.source_context} <-> ${anc.target_context}`}
                         >
@@ -3194,7 +3188,7 @@ export function McpDashboard({
                   {vi ? 'Ma trận Giả thuyết Cạnh tranh (ACH)' : 'Competing Hypotheses (ACH)'}
                 </h3>
                 <span
-                  className="tabular-nums shrink-0 px-1.5 py-0.5 text-[10.5px] font-medium"
+                  className="tabular-nums shrink-0 px-1.5 py-0.5 text-[12px] font-medium"
                   style={{
                     background: hypotheses.length > 0 ? 'var(--tint-primary-bg)' : 'var(--color-canvas-soft)',
                     color: hypotheses.length > 0 ? 'var(--tint-primary-fg)' : 'var(--color-muted)',
@@ -3208,7 +3202,7 @@ export function McpDashboard({
                 type="button"
                 onClick={() => setNewHypoOpen((v) => !v)}
                 disabled={!wsId}
-                className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap px-2.5 text-[11px] disabled:opacity-40"
+                className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap px-2.5 text-[12px] disabled:opacity-40"
               >
                 <Plus className="h-3 w-3" />
                 <span>{vi ? 'Thêm giả thuyết' : 'Add hypothesis'}</span>
@@ -3238,7 +3232,7 @@ export function McpDashboard({
                   <select
                     value={newHypoStatus}
                     onChange={(e) => setNewHypoStatus(e.target.value as 'OPEN' | 'SUPPORTED' | 'REFUTED' | 'INCONCLUSIVE')}
-                    className="h-8 border px-2 text-[11.5px] outline-none"
+                    className="h-8 border px-2 text-[12px] outline-none"
                     style={{
                       background: 'var(--color-surface-card)',
                       borderColor: 'var(--color-hairline)',
@@ -3252,10 +3246,10 @@ export function McpDashboard({
                     <option value="REFUTED">REFUTED</option>
                   </select>
                   <div className="flex items-center gap-1.5">
-                    <button type="button" onClick={() => setNewHypoOpen(false)} className="btn-secondary h-8 px-2.5 text-[11.5px]">
+                    <button type="button" onClick={() => setNewHypoOpen(false)} className="btn-secondary h-8 px-2.5 text-[12px]">
                       {vi ? 'Hủy' : 'Cancel'}
                     </button>
-                    <button type="submit" disabled={savingHypo} className="btn-primary h-8 px-3 text-[11.5px] disabled:opacity-50">
+                    <button type="submit" disabled={savingHypo} className="btn-primary h-8 px-3 text-[12px] disabled:opacity-50">
                       {savingHypo ? '...' : vi ? 'Lưu giả thuyết' : 'Save'}
                     </button>
                   </div>
@@ -3286,12 +3280,12 @@ export function McpDashboard({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className="px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                              className="px-1.5 py-0.5 font-mono text-[12px] font-semibold"
                               style={{ background: stColors.bg, color: stColors.fg, borderRadius: 'var(--radius-xs)' }}
                             >
                               {h.status}
                             </span>
-                            <span className="tabular-nums font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                            <span className="tabular-nums font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                               {Math.round((h.confidence || 0.5) * 100)}%
                             </span>
                           </div>
@@ -3325,7 +3319,7 @@ export function McpDashboard({
                           </button>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                         <span
                           className="whitespace-nowrap px-2 py-0.5 font-medium"
                           style={{ background: 'var(--tint-success-bg)', color: 'var(--tint-success-fg)', borderRadius: 'var(--radius-xs)' }}
@@ -3364,7 +3358,7 @@ export function McpDashboard({
                   {vi ? 'Tra cứu kho tài liệu cục bộ (RAG)' : 'Local Evidence RAG Search'}
                 </h3>
               </div>
-              <span className="font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+              <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                 FTS5
               </span>
             </div>
@@ -3387,14 +3381,14 @@ export function McpDashboard({
                   value={ragQuery}
                   onChange={(e) => setRagQuery(e.target.value)}
                   placeholder={vi ? 'Tìm từ khóa trong toàn bộ PDF/XLSX/OCR đã đọc...' : 'Search across all cached PDF/XLSX/OCR...'}
-                  className="w-full bg-transparent text-[11.5px] outline-none"
+                  className="w-full bg-transparent text-[12px] outline-none"
                   style={{ color: 'var(--color-ink)' }}
                 />
               </div>
               <button
                 type="submit"
                 disabled={ragSearching || ragQuery.trim().length < 2}
-                className="btn-primary h-7 px-3 text-[11px] disabled:opacity-40"
+                className="btn-primary h-7 px-3 text-[12px] disabled:opacity-40"
               >
                 {ragSearching ? '...' : vi ? 'Tìm' : 'Search'}
               </button>
@@ -3425,7 +3419,7 @@ export function McpDashboard({
                           {cleanPreviewText(hit.header_hint) || formatCompactUrl(hit.source_url)}
                         </span>
                         <span
-                          className="shrink-0 whitespace-nowrap px-1.5 py-0.5 font-mono text-[9.5px]"
+                          className="shrink-0 whitespace-nowrap px-1.5 py-0.5 font-mono text-[12px]"
                           style={{
                             background: 'var(--color-canvas-soft)',
                             color: 'var(--color-muted)',
@@ -3435,7 +3429,7 @@ export function McpDashboard({
                           {formatDocTypeLabel(hit.doc_type)} · {vi ? `tr.${hit.page}` : `p.${hit.page}`} · {hit.score}
                         </span>
                       </div>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed" style={{ color: 'var(--color-body)' }}>
+                      <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed" style={{ color: 'var(--color-body)' }}>
                         {cleanPreviewText(hit.excerpt || hit.context)}
                       </p>
                       {ext && (
@@ -3443,7 +3437,7 @@ export function McpDashboard({
                           href={ext}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="mt-1 inline-flex items-center gap-1 whitespace-nowrap font-mono text-[10px] hover:underline"
+                          className="mt-1 inline-flex items-center gap-1 whitespace-nowrap font-mono text-[12px] hover:underline"
                           style={{ color: 'var(--color-primary)' }}
                         >
                           <span>{formatHostname(ext)}</span>
@@ -3469,7 +3463,7 @@ export function McpDashboard({
               <button
                 onClick={() => triggerExport('ai-pdf')}
                 disabled={!wsId || Boolean(exportingKind)}
-                className="shrink-0 whitespace-nowrap text-[11px] font-medium hover:underline disabled:opacity-40"
+                className="shrink-0 whitespace-nowrap text-[12px] font-medium hover:underline disabled:opacity-40"
                 style={{ color: 'var(--color-primary)' }}
               >
                 {vi ? '+ Xuất mới' : '+ New PDF'}
@@ -3490,21 +3484,21 @@ export function McpDashboard({
                         </span>
                         {f.matched && (
                           <span
-                            className="shrink-0 px-1.5 py-0.5 text-[9.5px] font-medium"
+                            className="shrink-0 px-1.5 py-0.5 text-[12px] font-medium"
                             style={{ background: 'var(--tint-success-bg)', color: 'var(--tint-success-fg)', borderRadius: 'var(--radius-xs)' }}
                           >
                             {vi ? 'Hồ sơ này' : 'Match'}
                           </span>
                         )}
                       </div>
-                      <div className="tabular-nums mt-0.5 font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                      <div className="tabular-nums mt-0.5 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         {Math.max(1, Math.round(f.size_bytes / 1024))} KB · {formatRelativeTime(f.modified_at, lang)}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
                         onClick={() => setPreviewPdf(f)}
-                        className="btn-secondary inline-flex h-7 items-center gap-1 px-2 text-[11px]"
+                        className="btn-secondary inline-flex h-7 items-center gap-1 px-2 text-[12px]"
                         title={vi ? 'Xem trực tiếp PDF' : 'Preview PDF'}
                       >
                         <Eye className="h-3 w-3" />
@@ -3532,7 +3526,7 @@ export function McpDashboard({
               </h3>
               <button
                 onClick={onSwitchToChat}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-medium hover:underline"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] font-medium hover:underline"
                 style={{ color: 'var(--color-primary)' }}
               >
                 <span>{vi ? 'Xem toàn văn' : 'Open logs'}</span>
@@ -3549,7 +3543,7 @@ export function McpDashboard({
                   const srcs = m.payload?.discovered_sources || m.payload?.sources || []
                   return (
                     <div key={m.id || idx} className="py-2.5" style={{ borderColor: 'var(--color-hairline)' }}>
-                      <div className="flex items-center justify-between font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                      <div className="flex items-center justify-between font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         <span>
                           {srcs.length} {vi ? 'nguồn' : 'sources'}
                         </span>
@@ -3571,7 +3565,7 @@ export function McpDashboard({
               <h3 className="text-[12.5px] font-semibold" style={{ color: 'var(--color-ink)' }}>
                 {vi ? 'Lịch sử gọi MCP' : 'MCP activity'}
               </h3>
-              <span className="font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+              <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                 /api/mcp
               </span>
             </div>
@@ -3583,10 +3577,10 @@ export function McpDashboard({
               ) : (
                 <div className="divide-y" style={{ borderColor: 'var(--color-hairline)' }}>
                   {mcpEvents.slice(0, 10).map((ev) => (
-                    <div key={ev.id} className="flex items-center justify-between gap-2 px-4 py-2 text-[11px]" style={{ borderColor: 'var(--color-hairline)' }}>
+                    <div key={ev.id} className="flex items-center justify-between gap-2 px-4 py-2 text-[12px]" style={{ borderColor: 'var(--color-hairline)' }}>
                       <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className="shrink-0 font-mono text-[10px] font-semibold"
+                          className="shrink-0 font-mono text-[12px] font-semibold"
                           style={{ color: ev.ok ? 'var(--color-semantic-success)' : 'var(--color-semantic-error)' }}
                         >
                           {ev.ok ? 'OK' : 'ERR'}
@@ -3595,7 +3589,7 @@ export function McpDashboard({
                           {ev.tool}
                         </span>
                       </div>
-                      <span className="tabular-nums shrink-0 font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                      <span className="tabular-nums shrink-0 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         {ev.elapsed_ms}ms · {formatRelativeTime(ev.timestamp, lang)}
                       </span>
                     </div>
@@ -3634,12 +3628,12 @@ export function McpDashboard({
                   href={previewPdf.view_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn-secondary inline-flex h-7 items-center gap-1 px-2.5 text-[11.5px]"
+                  className="btn-secondary inline-flex h-7 items-center gap-1 px-2.5 text-[12px]"
                 >
                   <ExternalLink className="h-3 w-3" />
                   <span>{vi ? 'Mở tab mới' : 'New tab'}</span>
                 </a>
-                <a href={previewPdf.download_url} className="btn-primary inline-flex h-7 items-center gap-1 px-2.5 text-[11.5px]">
+                <a href={previewPdf.download_url} className="btn-primary inline-flex h-7 items-center gap-1 px-2.5 text-[12px]">
                   <Download className="h-3 w-3" />
                   <span>{vi ? 'Tải PDF' : 'Download'}</span>
                 </a>
@@ -3691,7 +3685,7 @@ export function McpDashboard({
                     type="button"
                     disabled={pruningSources}
                     onClick={() => handlePruneSources(badSourceUrls)}
-                    className="btn-secondary h-8 px-2.5 text-[11.5px] disabled:opacity-45"
+                    className="btn-secondary h-8 px-2.5 text-[12px] disabled:opacity-45"
                     style={{
                       background: 'var(--tint-error-bg)',
                       color: 'var(--tint-error-fg)',
@@ -3706,7 +3700,7 @@ export function McpDashboard({
                   type="button"
                   disabled={checkingLiveSources || loadingSources}
                   onClick={handleCheckLiveSources}
-                  className="btn-primary h-8 px-3 text-[11.5px] disabled:opacity-45"
+                  className="btn-primary h-8 px-3 text-[12px] disabled:opacity-45"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${checkingLiveSources ? 'animate-spin' : ''}`} />
                   <span>{checkingLiveSources ? (vi ? 'Đang kiểm tra...' : 'Probing...') : vi ? 'Kiểm tra link sống' : 'Check live URLs'}</span>
@@ -3741,7 +3735,7 @@ export function McpDashboard({
                     key={fk}
                     type="button"
                     onClick={() => setSourceTierFilter(fk)}
-                    className="shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px] font-medium transition-colors"
+                    className="shrink-0 whitespace-nowrap px-2.5 py-1 text-[12px] font-medium transition-colors"
                     style={{
                       background: active ? 'var(--color-surface-card)' : 'transparent',
                       color: active ? 'var(--color-ink)' : 'var(--color-muted)',
@@ -3789,14 +3783,14 @@ export function McpDashboard({
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className="shrink-0 whitespace-nowrap px-1.5 py-0.5 text-[10px] font-medium"
+                            className="shrink-0 whitespace-nowrap px-1.5 py-0.5 text-[12px] font-medium"
                             style={{ background: tierStyle.bg, color: tierStyle.fg, borderRadius: 'var(--radius-xs)' }}
                           >
                             {tierStyle.lbl}
                           </span>
                           {healthStyle && (
                             <span
-                              className="shrink-0 whitespace-nowrap px-1.5 py-0.5 font-mono text-[10px] font-medium"
+                              className="shrink-0 whitespace-nowrap px-1.5 py-0.5 font-mono text-[12px] font-medium"
                               style={{ background: healthStyle.bg, color: healthStyle.fg, borderRadius: 'var(--radius-xs)' }}
                             >
                               {healthStyle.lbl}
@@ -3806,7 +3800,7 @@ export function McpDashboard({
                             {s.page_title || s.labels[0] || s.hostname}
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                           <span className="truncate" title={s.url}>
                             {formatCompactUrl(s.url)}
                           </span>
@@ -3820,7 +3814,7 @@ export function McpDashboard({
                             href={s.snapshot_view_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="btn-secondary h-7 px-2 text-[11px]"
+                            className="btn-secondary h-7 px-2 text-[12px]"
                             style={{ background: 'var(--tint-success-bg)', color: 'var(--tint-success-fg)', borderColor: 'transparent' }}
                           >
                             <Lock className="h-3 w-3" />
@@ -3838,7 +3832,7 @@ export function McpDashboard({
                                 }
                               }}
                               disabled={archivingUrl === s.url}
-                              className="btn-secondary h-7 px-2 text-[11px] disabled:opacity-45"
+                              className="btn-secondary h-7 px-2 text-[12px] disabled:opacity-45"
                             >
                               <Lock className="h-3 w-3" />
                               <span>{archivingUrl === s.url ? '...' : vi ? 'Lưu SHA-256' : 'Archive'}</span>
@@ -3882,30 +3876,29 @@ export function McpDashboard({
           <div
             className="surface-elevated flex h-[88vh] w-[95vw] max-w-[1600px] flex-col overflow-hidden"
             style={{
-              borderRadius: 'var(--radius-xl)',
+              borderRadius: 'var(--radius-lg)',
               background: 'var(--color-surface-card)',
-              border: '1px solid var(--color-hairline)',
-              boxShadow: '0 24px 64px oklch(0 0 0 / 0.28)',
+              boxShadow: 'var(--shadow-popover)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Studio Header */}
             <div
-              className="flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-3"
-              style={{ borderColor: 'var(--color-hairline)', background: 'var(--color-canvas-soft)' }}
+              className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
+              style={{ background: 'var(--color-canvas)' }}
             >
               <div className="flex min-w-0 items-center gap-2.5">
                 <div
-                  className="grid h-8 w-8 shrink-0 place-items-center"
-                  style={{ background: 'var(--tint-primary-bg)', color: 'var(--tint-primary-fg)', borderRadius: 'var(--radius-md)' }}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full"
+                  style={{ background: 'var(--tint-primary-bg)', color: 'var(--tint-primary-fg)' }}
                 >
                   <Network className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="truncate text-[14px] font-semibold" style={{ color: 'var(--color-ink)' }}>
+                  <h3 className="truncate text-[15px] font-medium" style={{ color: 'var(--color-ink)' }}>
                     {vi ? 'Không gian Đồ thị Thông minh · Graph Studio' : 'Interactive Graph Studio'}
                   </h3>
-                  <div className="tabular-nums font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                  <div className="tabular-nums font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                     {displayedNodes.length} {vi ? 'thực thể' : 'entities'} · {displayedEdges.length} {vi ? 'cạnh' : 'edges'} ·{' '}
                     {graphIntel?.communities?.length || 0} {vi ? 'cụm' : 'clusters'} ·{' '}
                     {graphIntel?.predicted_hidden_links?.length || 0} {vi ? 'dự đoán ẩn' : 'predicted'}
@@ -3915,8 +3908,8 @@ export function McpDashboard({
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <div
-                  className="flex shrink-0 items-center gap-0.5 p-0.5 text-[11px]"
-                  style={{ background: 'var(--color-surface-card)', border: '1px solid var(--color-hairline)', borderRadius: 'var(--radius-sm)' }}
+                  className="flex shrink-0 items-center gap-0.5 rounded-full p-0.5 text-[12px]"
+                  style={{ background: 'var(--color-surface-chip)' }}
                 >
                   <button
                     type="button"
@@ -3948,7 +3941,7 @@ export function McpDashboard({
                 <button
                   type="button"
                   onClick={() => setShowPredictions((v) => !v)}
-                  className="btn-secondary h-8 px-2.5 text-[11.5px]"
+                  className="btn-secondary h-8 px-2.5 text-[12px]"
                   style={{
                     background: showPredictions ? 'var(--tint-purple-bg)' : undefined,
                     color: showPredictions ? 'var(--tint-purple-fg)' : undefined,
@@ -3964,7 +3957,7 @@ export function McpDashboard({
                 <button
                   type="button"
                   onClick={() => setColorByCommunity((v) => !v)}
-                  className="btn-secondary h-8 px-2.5 text-[11.5px]"
+                  className="btn-secondary h-8 px-2.5 text-[12px]"
                   style={{
                     background: colorByCommunity ? 'var(--tint-primary-bg)' : undefined,
                     color: colorByCommunity ? 'var(--tint-primary-fg)' : undefined,
@@ -3981,7 +3974,7 @@ export function McpDashboard({
                   type="button"
                   onClick={handleCopyGraphIntelMcpPrompt}
                   disabled={!wsId}
-                  className="btn-primary h-8 px-3 text-[11.5px] disabled:opacity-45"
+                  className="btn-primary h-8 px-3 text-[12px] disabled:opacity-45"
                 >
                   <ClipboardCopy className="h-3.5 w-3.5 shrink-0" />
                   <span>{vi ? 'Copy lệnh MCP đồ thị' : 'Copy Graph MCP prompt'}</span>
@@ -4045,7 +4038,7 @@ export function McpDashboard({
                         key={tabKey}
                         type="button"
                         onClick={() => setStudioTab(tabKey)}
-                        className="shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px] font-medium transition-colors"
+                        className="shrink-0 whitespace-nowrap px-2.5 py-1 text-[12px] font-medium transition-colors"
                         style={{
                           background: active ? 'var(--color-surface-card)' : 'transparent',
                           color: active ? 'var(--color-ink)' : 'var(--color-muted)',
@@ -4088,12 +4081,12 @@ export function McpDashboard({
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span
-                                    className="px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                                    className="px-1.5 py-0.5 font-mono text-[12px] font-semibold"
                                     style={{ background: 'var(--tint-purple-bg)', color: 'var(--tint-purple-fg)', borderRadius: 'var(--radius-xs)' }}
                                   >
                                     {pct}% · AA {pred.adamic_adar_score}
                                   </span>
-                                  <span className="text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                                  <span className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                     {pred.shared_bridges?.length || 0} {vi ? 'cầu nối' : 'bridges'}
                                   </span>
                                 </div>
@@ -4101,7 +4094,7 @@ export function McpDashboard({
                                   {pred.source_label} ⟷ {pred.target_label}
                                 </div>
                                 {pred.shared_bridges && pred.shared_bridges.length > 0 && (
-                                  <div className="mt-0.5 truncate text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                                  <div className="mt-0.5 truncate text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                     {vi ? 'Qua:' : 'Via:'} {pred.shared_bridges.join(', ')}
                                   </div>
                                 )}
@@ -4111,7 +4104,7 @@ export function McpDashboard({
                                 <button
                                   type="button"
                                   onClick={() => handleCopyPredictionMcpPrompt(pred)}
-                                  className="btn-primary h-7 px-2.5 text-[11px]"
+                                  className="btn-primary h-7 px-2.5 text-[12px]"
                                 >
                                   <ClipboardCopy className="h-3 w-3 shrink-0" />
                                   <span>{vi ? 'Copy lệnh MCP' : 'Copy MCP'}</span>
@@ -4121,7 +4114,7 @@ export function McpDashboard({
                                     type="button"
                                     disabled={creatingHypothesisKey === pred.pair_key}
                                     onClick={() => handleCreateHypothesisFromPrediction(pred)}
-                                    className="btn-secondary h-7 px-2 text-[11px] disabled:opacity-45"
+                                    className="btn-secondary h-7 px-2 text-[12px] disabled:opacity-45"
                                   >
                                     <Plus className="h-3 w-3 shrink-0" />
                                     <span>{vi ? 'Giả thuyết' : 'Hypothesis'}</span>
@@ -4161,7 +4154,7 @@ export function McpDashboard({
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span
-                                    className="px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                                    className="px-1.5 py-0.5 font-mono text-[12px] font-semibold"
                                     style={{ background: 'var(--tint-warn-bg)', color: 'var(--tint-warn-fg)', borderRadius: 'var(--radius-xs)' }}
                                   >
                                     {u.status} · {Math.round((u.confidence || 0) * 100)}%
@@ -4170,11 +4163,11 @@ export function McpDashboard({
                                 <div className="mt-1.5 text-[12.5px] font-semibold" style={{ color: 'var(--color-ink)' }}>
                                   {u.source_label} → {u.target_label}
                                 </div>
-                                <div className="font-mono text-[10.5px]" style={{ color: 'var(--color-primary)' }}>
+                                <div className="font-mono text-[12px]" style={{ color: 'var(--color-primary)' }}>
                                   {u.relation}
                                 </div>
                                 {u.evidence_quote && (
-                                  <div className="mt-1 line-clamp-2 text-[11px]" style={{ color: 'var(--color-body)' }}>
+                                  <div className="mt-1 line-clamp-2 text-[12px]" style={{ color: 'var(--color-body)' }}>
                                     “{u.evidence_quote}”
                                   </div>
                                 )}
@@ -4186,7 +4179,7 @@ export function McpDashboard({
                                     type="button"
                                     disabled={verifyingEdgeId === matchEdge.id}
                                     onClick={() => handleUpdateEdgeStatus(matchEdge, 'VERIFIED')}
-                                    className="btn-primary h-7 px-2.5 text-[11px] disabled:opacity-45"
+                                    className="btn-primary h-7 px-2.5 text-[12px] disabled:opacity-45"
                                   >
                                     <CheckCircle2 className="h-3 w-3 shrink-0" />
                                     <span>{verifyingEdgeId === matchEdge.id ? '...' : vi ? 'Duyệt' : 'Approve'}</span>
@@ -4194,7 +4187,7 @@ export function McpDashboard({
                                   <button
                                     type="button"
                                     onClick={() => handleCopyEdgeMcpPrompt(matchEdge)}
-                                    className="btn-secondary h-7 px-2 text-[11px]"
+                                    className="btn-secondary h-7 px-2 text-[12px]"
                                   >
                                     <ClipboardCopy className="h-3 w-3 shrink-0" />
                                     <span>{vi ? 'Copy lệnh MCP' : 'Copy MCP'}</span>

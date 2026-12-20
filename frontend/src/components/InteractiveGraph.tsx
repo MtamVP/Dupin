@@ -325,10 +325,10 @@ export function InteractiveGraph({
 
   return (
     <div
-      className={`relative flex flex-col ${fillHeight ? 'h-full min-h-0 flex-1 overflow-hidden border rounded-lg' : 'border-b'}`}
+      className={`relative flex flex-col ${fillHeight ? 'h-full min-h-0 flex-1 overflow-hidden rounded-[24px]' : 'border-b'}`}
       style={{
         borderColor: 'var(--color-hairline)',
-        background: 'radial-gradient(85% 95% at 50% 45%, var(--tint-info-bg) 0%, transparent 70%), var(--color-surface-card)',
+        background: 'var(--color-surface-card)',
       }}
     >
       {sim.topNodes.length === 0 ? (
@@ -620,7 +620,7 @@ export function InteractiveGraph({
 
           {/* Legend & Gesture Hint */}
           <div
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-1.5 text-[10.5px]"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-1.5 text-[12px]"
             style={{ borderColor: 'var(--color-hairline)', color: 'var(--color-muted)' }}
           >
             <div className="flex flex-wrap items-center gap-2.5">

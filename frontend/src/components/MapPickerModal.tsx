@@ -122,7 +122,7 @@ export function MapPickerModal({ lang, open, onClose, onSelect }: Props) {
           />
 
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-mono text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+            <span className="font-mono text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
               {status || t.mapCurrentCoords(lat.toFixed(5), lng.toFixed(5))}
             </span>
             <div className="flex gap-2">

@@ -549,12 +549,12 @@ def test_verified_only_multiformat_exports_docx_pdf_xlsx_html_and_noise_exclusio
         assert "Đại học Kinh tế TP.HCM (UEH)" in doc_xml
         assert "UNVERIFIED_NOISE_ORG_999" not in doc_xml
 
-    # 4. PDF export is a valid %PDF-1.4 readable by pypdf.PdfReader
+    # 4. PDF export is a valid PDF (%PDF-1.4..1.7 depending on engine) readable by pypdf.PdfReader
     r_pdf = client.get(f"/api/workspaces/{ws.id}/export/pdf?verified_only=true")
-    assert r_pdf.status_code == 200 and r_pdf.content.startswith(b"%PDF-1.4")
+    assert r_pdf.status_code == 200 and r_pdf.content.startswith(b"%PDF-")
     pdf_reader = PdfReader(io.BytesIO(r_pdf.content))
     assert len(pdf_reader.pages) >= 1
-    pdf_text = pdf_reader.pages[0].extract_text() or ""
+    pdf_text = "\n".join(p.extract_text() or "" for p in pdf_reader.pages)
     assert "UEH_CONFIRMED_ORG" in pdf_text
     assert "UNVERIFIED_NOISE_ORG_999" not in pdf_text
 

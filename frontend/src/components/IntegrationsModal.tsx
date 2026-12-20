@@ -261,20 +261,18 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="agy-dropdown-in flex h-[82vh] max-h-[680px] w-full max-w-4xl flex-col overflow-hidden border sm:flex-row"
+        className="agy-dropdown-in flex h-[82vh] max-h-[680px] w-full max-w-4xl flex-col overflow-hidden sm:flex-row"
         style={{
           background: 'var(--color-surface-card)',
-          borderColor: 'var(--color-hairline-strong)',
           borderRadius: 'var(--radius-lg)',
           boxShadow: 'var(--shadow-popover)',
         }}
       >
-        {/* Left Navigation Rail (Desktop Settings Sidebar) */}
+        {/* Left Navigation Rail (Gemini Pure White Rail) */}
         <aside
-          className="app-chrome flex shrink-0 flex-col border-b sm:w-56 sm:border-r sm:border-b-0"
+          className="app-chrome flex shrink-0 flex-col sm:w-60"
           style={{
-            background: 'var(--color-sidebar)',
-            borderColor: 'var(--color-hairline)',
+            background: 'var(--color-canvas)',
           }}
         >
           <div className="flex items-center justify-between px-4 py-3.5 sm:pb-2">
@@ -294,7 +292,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
 
           <nav className="flex gap-1 overflow-x-auto px-2 pb-2.5 sm:flex-col sm:gap-4 sm:px-2.5 sm:py-2">
             <div className="flex gap-1 sm:flex-col">
-              <div className="hidden px-2 pb-1 text-[11px] font-medium sm:block" style={{ color: 'var(--color-muted)' }}>
+              <div className="hidden px-2 pb-1 text-[12px] font-medium sm:block" style={{ color: 'var(--color-muted)' }}>
                 {vi ? 'Kết nối' : 'Connections'}
               </div>
               {(
@@ -321,7 +319,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                       <span className="whitespace-nowrap">{label}</span>
                     </span>
                     {badge > 0 && (
-                      <span className="tabular-nums font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                      <span className="tabular-nums font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         {badge}
                       </span>
                     )}
@@ -331,7 +329,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
             </div>
 
             <div className="flex gap-1 sm:flex-col">
-              <div className="hidden px-2 pb-1 text-[11px] font-medium sm:block" style={{ color: 'var(--color-muted)' }}>
+              <div className="hidden px-2 pb-1 text-[12px] font-medium sm:block" style={{ color: 'var(--color-muted)' }}>
                 {vi ? 'Hệ thống' : 'System'}
               </div>
               {(
@@ -421,7 +419,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                   </div>
                   {mcpTestMsg && (
                     <div
-                      className="text-[11.5px] font-medium"
+                      className="text-[12px] font-medium"
                       style={{
                         color: mcpTestOk ? 'var(--color-semantic-success)' : 'var(--color-semantic-error)',
                       }}
@@ -447,7 +445,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                           <button
                             key={cid}
                             onClick={() => setMcpClient(cid)}
-                            className="shrink-0 whitespace-nowrap px-2.5 py-1 text-[11.5px] font-medium transition-colors"
+                            className="shrink-0 whitespace-nowrap px-2.5 py-1 text-[12px] font-medium transition-colors"
                             style={{
                               background: active ? 'var(--color-surface-card)' : 'transparent',
                               color: active ? 'var(--color-ink)' : 'var(--color-muted)',
@@ -461,14 +459,14 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                     </div>
                     <button
                       onClick={() => copyStr(mcpClient, clientSnippetMap[mcpClient].code)}
-                      className="btn-secondary inline-flex h-7 items-center gap-1.5 px-2.5 text-[11px]"
+                      className="btn-secondary inline-flex h-7 items-center gap-1.5 px-2.5 text-[12px]"
                     >
                       {copiedId === mcpClient ? <Check className="h-3 w-3" style={{ color: 'var(--color-semantic-success)' }} /> : <Copy className="h-3 w-3" />}
                       <span>{copiedId === mcpClient ? t.copiedBtn : t.copyBtn}</span>
                     </button>
                   </div>
                   <pre
-                    className="min-h-[92px] overflow-x-auto border p-3 font-mono text-[11.5px] leading-relaxed"
+                    className="min-h-[92px] overflow-x-auto border p-3 font-mono text-[12px] leading-relaxed"
                     style={{
                       background: 'var(--color-canvas)',
                       borderColor: 'var(--color-hairline)',
@@ -507,7 +505,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                     <span className="font-medium" style={{ color: 'var(--color-ink)' }}>
                       {vi ? 'Chạy thử Plugin trực tiếp' : 'Direct Plugin Test Runner'}
                     </span>
-                    <span className="font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                    <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                       POST /api/plugins/{'{id}'}/run
                     </span>
                   </div>
@@ -563,7 +561,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                   </div>
                   {testOutput && (
                     <pre
-                      className="max-h-40 overflow-auto border p-2.5 font-mono text-[11px] leading-relaxed"
+                      className="max-h-40 overflow-auto border p-2.5 font-mono text-[12px] leading-relaxed"
                       style={{
                         background: 'var(--color-surface-card)',
                         borderColor: 'var(--color-hairline)',
@@ -591,19 +589,19 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                               <span className="font-medium" style={{ color: 'var(--color-ink)' }}>
                                 {p.name}
                               </span>
-                              <span className="font-mono text-[10px]" style={{ color: 'var(--color-muted)' }}>
+                              <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                 {p.id} · v{p.version}
                               </span>
                               {(p.consumes?.length || 0) > 0 && (
                                 <span
-                                  className="px-1.5 py-0.5 font-mono text-[9.5px]"
+                                  className="px-1.5 py-0.5 font-mono text-[12px]"
                                   style={{ background: 'var(--tint-info-bg)', color: 'var(--tint-info-fg)', borderRadius: 'var(--radius-xs)' }}
                                 >
                                   {p.consumes?.join(', ')} -&gt; {p.produces?.join(', ') || 'SOURCES'}
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 text-[11.5px]" style={{ color: 'var(--color-muted)' }}>
+                            <div className="mt-0.5 text-[12px]" style={{ color: 'var(--color-muted)' }}>
                               {p.health.detail}
                             </div>
                           </div>
@@ -616,7 +614,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                                 // ignore
                               }
                             }}
-                            className="btn-secondary shrink-0 px-2.5 py-1 text-[11px]"
+                            className="btn-secondary shrink-0 px-2.5 py-1 text-[12px]"
                             style={{
                               background: isEnabled ? 'var(--tint-success-bg)' : 'var(--color-canvas-soft)',
                               color: isEnabled ? 'var(--tint-success-fg)' : 'var(--color-muted)',
@@ -744,11 +742,11 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                             <span className="font-medium" style={{ color: 'var(--color-ink)' }}>
                               {k.name}
                             </span>
-                            <span className="font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                            <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                               {k.provider}
                             </span>
                             <span
-                              className="font-mono text-[10.5px] font-medium"
+                              className="font-mono text-[12px] font-medium"
                               style={{
                                 color: k.status === 'ACTIVE' ? 'var(--color-semantic-success)' : 'var(--color-semantic-error)',
                               }}
@@ -756,20 +754,20 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                               {k.status}
                             </span>
                             {k.encrypted && (
-                              <span className="inline-flex items-center gap-0.5 font-mono text-[10px]" style={{ color: 'var(--color-muted)' }}>
+                              <span className="inline-flex items-center gap-0.5 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                 <Lock className="h-2.5 w-2.5" />
                                 Fernet
                               </span>
                             )}
                           </div>
-                          <div className="tabular-nums mt-0.5 font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                          <div className="tabular-nums mt-0.5 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                             {k.masked_key} {k.model ? `· ${k.model}` : ''} · {t.keyUsageLabel(k.usage_count, k.error_count)}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             onClick={() => handleToggleKey(k.id, !k.enabled)}
-                            className="btn-secondary h-7 px-2.5 text-[11px]"
+                            className="btn-secondary h-7 px-2.5 text-[12px]"
                           >
                             {k.enabled ? t.disableBtn : t.enableBtn}
                           </button>
@@ -818,7 +816,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                   {(localCfg.active_mode === 'local_only' ||
                     localCfg.active_mode === 'ollama_local' ||
                     localCfg.active_mode === 'metasearch_only') && (
-                    <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--color-muted)' }}>
+                    <p className="text-[12px] leading-relaxed" style={{ color: 'var(--color-muted)' }}>
                       {vi
                         ? 'Đã tắt hoàn toàn Gemini/OpenAI và Serper. Các truy vấn tìm kiếm vẫn gửi qua máy chủ tìm kiếm cục bộ của bạn.'
                         : 'Cloud LLM and Serper calls are disabled. Public search queries route through your local search instance.'}
@@ -860,7 +858,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                     }}
                   />
                   {ollamaStatus && (
-                    <div className="text-[11.5px]" style={{ color: 'var(--color-muted)' }}>
+                    <div className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                       {ollamaStatus}
                     </div>
                   )}
@@ -890,7 +888,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                   </div>
                   {searxStatus && (
                     <div
-                      className="text-[11.5px]"
+                      className="text-[12px]"
                       style={{
                         color: searxStatus.ok
                           ? 'var(--color-semantic-success)'
@@ -926,7 +924,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                     <div className="font-medium" style={{ color: 'var(--color-ink)' }}>
                       {vi ? 'Bộ nhớ đệm tài liệu & OCR' : 'Document & OCR cache'}
                     </div>
-                    <div className="tabular-nums mt-0.5 font-mono text-[11.5px]" style={{ color: 'var(--color-muted)' }}>
+                    <div className="tabular-nums mt-0.5 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                       {cacheStats
                         ? `${cacheStats.url_entries} URL · ${cacheStats.unique_contents} nội dung (${Math.round(
                             cacheStats.total_cached_chars / 1024,
@@ -934,7 +932,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                         : '0 URL · 0 nội dung'}
                     </div>
                     {cacheMsg && (
-                      <div className="mt-1 text-[11.5px]" style={{ color: 'var(--color-semantic-success)' }}>
+                      <div className="mt-1 text-[12px]" style={{ color: 'var(--color-semantic-success)' }}>
                         {cacheMsg}
                       </div>
                     )}
@@ -972,12 +970,12 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium" style={{ color: 'var(--color-ink)' }}>
                             {p.name}{' '}
-                            <span className="font-mono text-[10.5px] font-normal" style={{ color: 'var(--color-muted)' }}>
+                            <span className="font-mono text-[12px] font-normal" style={{ color: 'var(--color-muted)' }}>
                               v{p.version}
                             </span>
                           </span>
                           <span
-                            className="font-mono text-[10.5px] font-medium"
+                            className="font-mono text-[12px] font-medium"
                             style={{
                               color: p.health.ready ? 'var(--color-semantic-success)' : 'var(--color-semantic-error)',
                             }}
@@ -985,7 +983,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                             {p.health.ready ? 'READY' : 'OFFLINE'}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-[11.5px]" style={{ color: 'var(--color-muted)' }}>
+                        <div className="mt-0.5 text-[12px]" style={{ color: 'var(--color-muted)' }}>
                           {p.health.detail}
                         </div>
                       </div>
@@ -1007,7 +1005,7 @@ export function IntegrationsModal({ lang, open, onClose, onPluginsUpdated }: Pro
                             <span className="font-medium" style={{ color: 'var(--color-ink)' }}>
                               L{ly.layer}. {ly.name}
                             </span>
-                            <code className="font-mono text-[10.5px]" style={{ color: 'var(--color-muted)' }}>
+                            <code className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                               {ly.module}
                             </code>
                           </div>

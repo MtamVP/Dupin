@@ -246,7 +246,7 @@ export default function App() {
     if (initialView === 'dashboard') return false
     return readStoredBool('stalker_right', true)
   })
-  const [leftWidth, setLeftWidth] = useState<number>(() => readStoredNum('stalker_left_width', 256, 200, 460))
+  const [leftWidth, setLeftWidth] = useState<number>(() => readStoredNum('stalker_left_width', 288, 220, 460))
   const [rightWidth, setRightWidth] = useState<number>(() => readStoredNum('stalker_right_width', 368, 300, 620))
   const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null)
 
@@ -1304,12 +1304,12 @@ export default function App() {
               e.preventDefault()
               setResizingSide('left')
             }}
-            onDoubleClick={() => setLeftWidth(256)}
+            onDoubleClick={() => setLeftWidth(288)}
             className="group absolute top-0 right-0 z-30 h-full w-1.5 cursor-col-resize"
             title={
               lang === 'vi'
-                ? 'Kéo để chỉnh độ rộng thanh bên trái (Nháy đúp để về mặc định 256px)'
-                : 'Drag to resize left sidebar (Double-click to reset 256px)'
+                ? 'Kéo để chỉnh độ rộng thanh bên trái (Nháy đúp để về mặc định 288px)'
+                : 'Drag to resize left sidebar (Double-click to reset 288px)'
             }
           >
             <div
@@ -1318,74 +1318,74 @@ export default function App() {
             />
           </div>
         )}
-        <div className="flex h-full flex-col px-3 py-3" style={{ width: `${leftWidth}px` }}>
-          {/* Top Studio Brand Row: Exclusive Deductive Nexus D Mark, Wordmark, Sidebar Toggle, Back, Forward, Quick Search, Theme */}
-          <div className="flex items-center justify-between gap-1 px-0.5 pb-3">
+        <div className="flex h-full flex-col px-3.5 py-3" style={{ width: `${leftWidth}px` }}>
+          {/* Top Gemini Rail Brand Row */}
+          <div className="flex items-center justify-between gap-1 px-1 pb-4">
             <div className="flex items-center gap-1">
               <DupinLogo size={26} showWordmark className="mr-1" />
               <button
                 onClick={() => setSidebarOpen(false)}
-                className="agy-menu-item grid h-7 w-7 place-items-center"
-                style={{ color: 'var(--color-muted)', borderRadius: 'var(--radius-sm)' }}
+                className="agy-menu-item grid h-8 w-8 place-items-center rounded-full"
+                style={{ color: 'var(--color-muted-soft)' }}
                 title={t.toggleSidebarTooltip}
               >
-                <PanelLeftClose className="h-3.5 w-3.5" />
+                <PanelLeftClose className="h-4 w-4" />
               </button>
               <button
                 disabled={wsHistoryIdx <= 0}
                 onClick={() => handleNavigateHistory(-1)}
-                className="agy-menu-item grid h-7 w-7 place-items-center disabled:opacity-35"
-                style={{ color: 'var(--color-muted)', borderRadius: 'var(--radius-sm)' }}
+                className="agy-menu-item grid h-8 w-8 place-items-center rounded-full disabled:opacity-35"
+                style={{ color: 'var(--color-muted-soft)' }}
                 title={lang === 'vi' ? 'Phiên trước' : 'Previous session'}
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-4 w-4" />
               </button>
               <button
                 disabled={wsHistoryIdx < 0 || wsHistoryIdx >= wsHistory.length - 1}
                 onClick={() => handleNavigateHistory(1)}
-                className="agy-menu-item grid h-7 w-7 place-items-center disabled:opacity-35"
-                style={{ color: 'var(--color-muted)', borderRadius: 'var(--radius-sm)' }}
+                className="agy-menu-item grid h-8 w-8 place-items-center rounded-full disabled:opacity-35"
+                style={{ color: 'var(--color-muted-soft)' }}
                 title={lang === 'vi' ? 'Phiên tiếp theo' : 'Next session'}
               >
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-4 w-4" />
               </button>
               <button
                 onClick={(e) => {
                   e.stopPropagation()
                   setCmdPaletteOpen(true)
                 }}
-                className="agy-menu-item grid h-7 w-7 place-items-center"
-                style={{ color: 'var(--color-muted)', borderRadius: 'var(--radius-sm)' }}
+                className="agy-menu-item grid h-8 w-8 place-items-center rounded-full"
+                style={{ color: 'var(--color-muted-soft)' }}
                 title={lang === 'vi' ? 'Tìm nhanh (Ctrl+P)' : 'Quick Search (Ctrl+P)'}
               >
-                <Search className="h-3.5 w-3.5" />
+                <Search className="h-4 w-4" />
               </button>
             </div>
             <button
               onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
-              className="agy-menu-item grid h-7 w-7 shrink-0 place-items-center"
-              style={{ color: 'var(--color-muted)', borderRadius: 'var(--radius-sm)' }}
+              className="agy-menu-item grid h-8 w-8 shrink-0 place-items-center rounded-full"
+              style={{ color: 'var(--color-muted-soft)' }}
               title={t.toggleThemeTooltip}
             >
-              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
           </div>
 
           {/* Primary Action + Session Filter */}
-          <div className="space-y-2 pb-3">
+          <div className="space-y-2.5 pb-3">
             <button
               onClick={handleCreateSession}
-              className="btn-primary flex h-9 w-full items-center justify-center gap-2 px-3 text-[13px] font-medium"
+              className="btn-primary flex h-9 w-full items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium"
             >
-              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <Plus className="h-4 w-4 shrink-0" />
               <span className="truncate">{t.newSession}</span>
             </button>
 
             <div className="space-y-1.5">
               <div className="relative">
                 <Search
-                  className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5"
-                  style={{ color: 'var(--color-muted)' }}
+                  className="pointer-events-none absolute top-2.5 left-3.5 h-3.5 w-3.5"
+                  style={{ color: 'var(--color-icon)' }}
                 />
                 <input
                   value={sessionFilter}
@@ -1395,14 +1395,12 @@ export default function App() {
                   }}
                   placeholder={
                     lang === 'vi'
-                      ? 'Tìm tên, trường, MSSV, SĐT...'
-                      : 'Search name, org, ID, phone...'
+                      ? 'Tìm tên, tổ chức, mã...'
+                      : 'Search name, org, ID...'
                   }
-                  className="h-8 w-full border pr-7 pl-8 text-[13px] outline-none"
+                  className="h-9 w-full rounded-full border-0 pr-8 pl-9 text-[13px] outline-none"
                   style={{
-                    background: 'var(--color-surface-card)',
-                    borderColor: 'var(--color-hairline)',
-                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--color-surface-chip)',
                     color: 'var(--color-ink)',
                   }}
                 />
@@ -1418,7 +1416,7 @@ export default function App() {
                 )}
               </div>
               {pinnedSessionsCount > 0 && (
-                <div className="flex items-center justify-between px-0.5 text-[11px]">
+                <div className="flex items-center justify-between px-0.5 text-[12px]">
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => setPinnedOnlyFilter(false)}
@@ -1473,13 +1471,11 @@ export default function App() {
                       if (isRenaming) return
                       selectWorkspaceWithHistory(ws.id)
                     }}
-                    className="agy-nav-row group flex flex-col gap-1 border px-2.5 py-2 text-[13px] font-medium"
+                    className="agy-nav-row group flex flex-col gap-0.5 rounded-full px-3.5 py-2 text-[13px]"
                     style={{
-                      background: active ? 'var(--color-surface-card)' : 'transparent',
-                      borderColor: active ? 'var(--color-hairline)' : 'transparent',
-                      boxShadow: active ? 'var(--shadow-card)' : undefined,
-                      color: active ? 'var(--color-ink)' : 'var(--color-body)',
-                      borderRadius: 'var(--radius-md)',
+                      background: active ? 'var(--color-surface-chip)' : 'transparent',
+                      fontWeight: active ? 540 : 400,
+                      color: active ? 'var(--color-ink-black)' : 'var(--color-ink)',
                       cursor: isRenaming ? 'default' : 'pointer',
                     }}
                   >
@@ -1556,7 +1552,7 @@ export default function App() {
                           <div className="flex shrink-0 items-center gap-0.5">
                             {relAge && (
                               <span
-                                className="font-mono text-[11px] group-hover:hidden"
+                                className="font-mono text-[12px] group-hover:hidden"
                                 style={{ color: 'var(--color-muted)' }}
                               >
                                 {relAge}
@@ -1614,7 +1610,7 @@ export default function App() {
                     </div>
                     {sessionFilter.trim() && ws.search_summary && !isRenaming && (
                       <div
-                        className="truncate text-[11px] font-normal"
+                        className="truncate text-[12px] font-normal"
                         style={{ color: 'var(--color-muted)' }}
                         title={ws.search_summary}
                       >
@@ -1637,11 +1633,10 @@ export default function App() {
                         </button>
                         <button
                           onClick={() => handleConfirmDeleteSession(ws)}
-                          className="px-2 py-0.5 text-[12px] font-medium"
+                          className="rounded-full px-3 py-0.5 text-[12px] font-medium"
                           style={{
                             background: 'var(--color-semantic-error)',
-                            color: 'var(--color-on-primary)',
-                            borderRadius: 'var(--radius-xs)',
+                            color: '#ffffff',
                           }}
                         >
                           {t.confirmDeleteBtn}
@@ -1655,65 +1650,78 @@ export default function App() {
           </div>
 
           {/* Settings Footer */}
-          <div
-            className="border-t pt-2 text-[12px]"
-            style={{ borderColor: 'var(--color-hairline)', color: 'var(--color-muted)' }}
-          >
+          <div className="space-y-2 pt-3 text-[13px]" style={{ color: 'var(--color-muted)' }}>
             <button
               onClick={() => setHubOpen(true)}
-              className="agy-nav-row flex h-8 w-full items-center justify-between gap-2 px-2 text-[13px]"
-              style={{ color: 'var(--color-body)', borderRadius: 'var(--radius-sm)' }}
+              className="agy-nav-row flex h-9 w-full items-center justify-between gap-2 rounded-full px-3 text-[13px]"
+              style={{ color: 'var(--color-ink-black)' }}
               title={lang === 'vi' ? 'Mở cài đặt kết nối, API key và hệ thống' : 'Open connection, API key, and system settings'}
             >
-              <span className="flex min-w-0 items-center gap-2">
-                <Settings className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-muted)' }} />
+              <span className="flex min-w-0 items-center gap-2.5">
+                <Settings className="h-4 w-4 shrink-0" style={{ color: 'var(--color-muted)' }} />
                 <span className="truncate">{lang === 'vi' ? 'Cài đặt' : 'Settings'}</span>
               </span>
               <ChevronRight className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-muted-soft)' }} />
             </button>
+            <div className="px-3 pb-1">
+              <div
+                className="inline-flex items-center gap-1.5 text-[13px]"
+                style={{ color: 'var(--color-link)', textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: '3px' }}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: 'var(--color-link)' }} />
+                <span>{lang === 'vi' ? 'Dupin Local-First' : 'Dupin Local-First'}</span>
+              </div>
+              <div className="mt-0.5 text-[12px]" style={{ color: 'var(--color-muted-soft)' }}>
+                {lang === 'vi' ? 'MCP cục bộ · Public OSINT' : 'Local MCP · Public OSINT'}
+              </div>
+            </div>
           </div>
         </div>
       </aside>
 
-      {/* Main Center Stage (Regions 2 & 3: Studio Workspace + Frosted Header) */}
+      {/* Main Center Stage (Regions 2 & 3: Warm Off-White Canvas + Soft Sky-Blue Glow) */}
       <main
-        className="canvas-backdrop relative flex min-w-0 flex-1 flex-col border-l"
-        style={{ borderColor: 'var(--color-hairline)' }}
+        className="canvas-backdrop relative flex min-w-0 flex-1 flex-col overflow-hidden"
+        style={{ background: 'var(--color-canvas)' }}
       >
-        {/* Top Bar (Frosted Glass Studio Header: Dupin / <Workspace Name>) */}
+        {/* Gemini Signature Soft Sky-Blue Radial Glow (Main Area Only, Never Behind Rail) */}
+        <div
+          aria-hidden="true"
+          className="gemini-glow-backdrop pointer-events-none absolute inset-x-0 top-0 z-0 h-[560px]"
+        />
+
+        {/* Borderless Top Bar (Gemini Shell) */}
         <header
-          className="app-chrome header-glass flex h-13 shrink-0 items-center justify-between border-b px-4 sm:px-5"
-          style={{ borderColor: 'var(--color-hairline)' }}
+          className="@container app-chrome header-glass relative z-10 flex h-12 shrink-0 items-center justify-between gap-2 px-4 sm:px-5"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             {!sidebarOpen && (
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="agy-menu-item grid h-7 w-7 shrink-0 place-items-center"
-                style={{ color: 'var(--color-body)', borderRadius: 'var(--radius-sm)' }}
+                className="agy-menu-item grid h-9 w-9 shrink-0 place-items-center rounded-full"
+                style={{ color: 'var(--color-muted-soft)' }}
                 title={t.toggleSidebarTooltip}
               >
                 <PanelLeftOpen className="h-4 w-4" />
               </button>
             )}
-            <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
-              <span className="shrink-0 font-medium" style={{ color: 'var(--color-muted)' }}>
+            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[14px]">
+              <span className="shrink-0 font-normal" style={{ color: 'var(--color-muted)' }}>
                 Dupin
               </span>
               <span className="shrink-0" style={{ color: 'var(--color-muted-soft)' }}>/</span>
-              <h1 className="truncate font-medium" style={{ color: 'var(--color-ink)' }}>
+              <h1 className="min-w-0 truncate font-medium" style={{ color: 'var(--color-ink)' }}>
                 {activeWs?.name || 'Investigation'}
               </h1>
               {activeWsId && runningByWs[activeWsId] && (
                 <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] whitespace-nowrap"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[12px] whitespace-nowrap"
                   style={{
-                    background: 'var(--color-surface-card)',
-                    borderColor: 'var(--color-primary)',
-                    color: 'var(--color-primary)',
+                    background: 'var(--tint-primary-bg)',
+                    color: 'var(--color-link)',
                   }}
                 >
-                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                  <Loader2 className="h-3 w-3 animate-spin" />
                   <span>{lang === 'vi' ? 'Đang chạy' : 'Running'}</span>
                 </span>
               )}
@@ -1721,12 +1729,10 @@ export default function App() {
             {activeWs && (
               <button
                 onClick={() => handleTogglePinSession(activeWs)}
-                className="agy-menu-item inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap border px-1.5 text-[11px]"
+                className="agy-menu-item hidden h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium @[780px]:inline-flex"
                 style={{
-                  background: activeWs.pinned ? 'var(--color-surface-strong)' : 'var(--color-surface-card)',
-                  borderColor: 'var(--color-hairline)',
-                  borderRadius: 'var(--radius-xs)',
-                  color: activeWs.pinned ? 'var(--color-ink)' : 'var(--color-muted)',
+                  background: activeWs.pinned ? 'var(--color-surface-chip)' : 'transparent',
+                  color: activeWs.pinned ? 'var(--color-ink-black)' : 'var(--color-muted)',
                 }}
                 title={
                   activeWs.pinned
@@ -1738,8 +1744,8 @@ export default function App() {
                       : 'Pin this session to top'
                 }
               >
-                <Pin className="h-2.5 w-2.5" />
-                <span className="hidden xl:inline">
+                <Pin className="h-3 w-3" />
+                <span className="hidden @[900px]:inline">
                   {activeWs.pinned
                     ? lang === 'vi'
                       ? 'Đã ghim'
@@ -1761,12 +1767,10 @@ export default function App() {
                   }
                   setGraphPopupOpen(true)
                 }}
-                className="agy-menu-item hidden h-6 shrink-0 items-center gap-1 whitespace-nowrap border px-2 font-mono text-[11px] xl:inline-flex"
+                className="agy-menu-item hidden h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 font-mono text-[12px] @[860px]:inline-flex"
                 style={{
-                  background: 'var(--color-surface-card)',
-                  borderColor: 'var(--color-hairline)',
-                  borderRadius: 'var(--radius-xs)',
-                  color: 'var(--color-body)',
+                  background: 'var(--color-surface-chip)',
+                  color: 'var(--color-ink)',
                 }}
                 title={
                   lang === 'vi'
@@ -1784,14 +1788,12 @@ export default function App() {
               </button>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {/* MCP-First Center View Switcher (Dashboard vs Chat & Logs) */}
             <div
-              className="inline-flex h-7 shrink-0 items-center border p-0.5"
+              className="inline-flex h-8 shrink-0 items-center rounded-full p-0.5"
               style={{
-                background: 'var(--color-canvas-soft)',
-                borderColor: 'var(--color-hairline)',
-                borderRadius: 'var(--radius-md)',
+                background: 'var(--color-surface-chip)',
               }}
             >
               <button
@@ -1799,14 +1801,14 @@ export default function App() {
                   setCenterView('dashboard')
                   setRightOpen(false)
                 }}
-                className="inline-flex h-5.5 items-center gap-1 whitespace-nowrap px-2 text-[11px] font-medium transition-colors"
+                className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-3 text-[12px] font-medium transition-colors"
                 style={{
                   background: centerView === 'dashboard' ? 'var(--color-surface-card)' : 'transparent',
-                  color: centerView === 'dashboard' ? 'var(--color-ink)' : 'var(--color-muted)',
-                  borderRadius: 'var(--radius-sm)',
+                  color: centerView === 'dashboard' ? 'var(--color-ink-black)' : 'var(--color-muted)',
+                  boxShadow: centerView === 'dashboard' ? '0 1px 3px rgba(0,0,0,0.08)' : undefined,
                 }}
               >
-                <LayoutDashboard className="h-3 w-3" />
+                <LayoutDashboard className="h-3.5 w-3.5" />
                 <span>Dashboard</span>
               </button>
               <button
@@ -1814,44 +1816,39 @@ export default function App() {
                   setCenterView('chat')
                   setRightOpen(true)
                 }}
-                className="inline-flex h-5.5 items-center gap-1 whitespace-nowrap px-2 text-[11px] font-medium transition-colors"
+                className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-3 text-[12px] font-medium transition-colors"
                 style={{
                   background: centerView === 'chat' ? 'var(--color-surface-card)' : 'transparent',
-                  color: centerView === 'chat' ? 'var(--color-ink)' : 'var(--color-muted)',
-                  borderRadius: 'var(--radius-sm)',
+                  color: centerView === 'chat' ? 'var(--color-ink-black)' : 'var(--color-muted)',
+                  boxShadow: centerView === 'chat' ? '0 1px 3px rgba(0,0,0,0.08)' : undefined,
                 }}
               >
-                <MessageSquare className="h-3 w-3" />
-                <span className="hidden sm:inline">{lang === 'vi' ? 'Chat & Nhật ký' : 'Chat & Logs'}</span>
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span className="hidden @[520px]:inline">{lang === 'vi' ? 'Chat & Nhật ký' : 'Chat & Logs'}</span>
               </button>
             </div>
             <button
               onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
-              className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap px-2 font-mono text-[11px]"
+              className="btn-text-link h-8 px-2 text-[13px]"
               title={t.switchLangTooltip}
             >
-              <Globe className="h-3 w-3" style={{ color: 'var(--color-muted)' }} />
+              <Globe className="h-3.5 w-3.5" />
               <span>{lang === 'vi' ? 'VI' : 'EN'}</span>
             </button>
             <button
               onClick={() => setHubOpen(true)}
-              className="btn-secondary inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap px-2.5 text-[12px]"
+              className="btn-text-link h-8 px-2.5 text-[13px]"
+              title={t.integrationsBtn}
             >
-              <Plug className="h-3 w-3" style={{ color: 'var(--color-muted)' }} />
-              <span className="hidden lg:inline">{t.integrationsBtn}</span>
+              <Plug className="h-3.5 w-3.5" />
+              <span className="hidden @[740px]:inline">{t.integrationsBtn}</span>
             </button>
             <button
               onClick={() => setRightOpen((o) => !o)}
-              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap border px-2.5 text-[12px] font-medium transition-colors"
-              style={{
-                background: rightOpen ? 'var(--color-surface-strong)' : 'var(--color-surface-card)',
-                borderColor: 'var(--color-hairline-strong)',
-                color: 'var(--color-ink)',
-                borderRadius: 'var(--radius-md)',
-              }}
+              className="btn-secondary h-8 px-3 text-[13px]"
             >
               {rightOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{t.dossierToggleBtn(dossierItems.length)}</span>
+              <span className="hidden @[480px]:inline">{t.dossierToggleBtn(dossierItems.length)}</span>
             </button>
           </div>
         </header>
@@ -1888,23 +1885,21 @@ export default function App() {
           />
         ) : (
           <>
-            {/* Scrollable Chat Stream (max-w-[760px] editorial column) */}
-            <div className="flex-1 overflow-y-auto px-6 py-8">
+            {/* Scrollable Chat Stream (max-w-[760px] centered Gemini column) */}
+            <div className="relative z-10 flex-1 overflow-y-auto px-6 py-8">
           <div className="mx-auto flex w-full max-w-[760px] flex-col gap-8">
             {messages.length === 0 && !sending && (
-              <div className="py-10">
-                <h2 className="display-heading text-[26px] leading-[1.25]">{t.heroTitle}</h2>
+              <div className="flex flex-col items-center py-20 text-center">
+                <h2 className="display-heading text-[36px] leading-[44px]">{t.heroTitle}</h2>
                 <p
-                  className="mt-3 max-w-[640px] text-[16px] leading-[1.5]"
-                  style={{ color: 'var(--color-body)' }}
+                  className="mt-3 max-w-[580px] text-[15px] leading-[22px]"
+                  style={{ color: 'var(--color-muted)' }}
                 >
                   {t.heroLeadBeforeCode}
                   <code
-                    className="border px-1.5 py-0.5 font-mono text-[13px]"
+                    className="rounded-full px-2 py-0.5 font-mono text-[13px]"
                     style={{
-                      background: 'var(--color-canvas-soft)',
-                      borderColor: 'var(--color-hairline)',
-                      borderRadius: 'var(--radius-xs)',
+                      background: 'var(--color-surface-chip)',
                       color: 'var(--color-ink)',
                     }}
                   >
@@ -1921,11 +1916,11 @@ export default function App() {
                 return (
                   <div key={idx} className="flex justify-start">
                     <div
-                      className="w-fit max-w-[640px] space-y-2 border px-4 py-3 text-[15px] leading-[1.5]"
+                      className="w-fit max-w-[640px] space-y-2 px-5 py-3.5 text-[15px] leading-[1.5]"
                       style={{
                         background: 'var(--color-surface-card)',
-                        borderColor: 'var(--color-hairline)',
-                        borderRadius: 'var(--radius-lg)',
+                        borderRadius: 'var(--radius-md)',
+                        boxShadow: 'var(--shadow-card)',
                         color: 'var(--color-ink)',
                       }}
                     >
@@ -2103,7 +2098,7 @@ export default function App() {
                             markdownText,
                           )
                         }
-                        className="inline-flex items-center gap-1 border px-2 py-1 text-[11px] transition-colors"
+                        className="inline-flex items-center gap-1 border px-2 py-1 text-[12px] transition-colors"
                         style={{
                           background: 'var(--color-surface-card)',
                           borderColor: 'var(--color-hairline)',
@@ -2182,11 +2177,11 @@ export default function App() {
                                     borderColor: 'var(--color-hairline-strong)',
                                   }}
                                 >
-                                  <span className="font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                                  <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                     {node.branch_id}
                                   </span>
                                   <span
-                                    className="border px-1.5 py-0.5 font-mono text-[10px]"
+                                    className="border px-1.5 py-0.5 font-mono text-[12px]"
                                     style={{
                                       background: 'var(--color-canvas-soft)',
                                       borderColor: 'var(--color-hairline)',
@@ -2199,11 +2194,11 @@ export default function App() {
                                   <span className="font-medium" style={{ color: 'var(--color-ink)' }}>
                                     {node.label}
                                   </span>
-                                  <span className="font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                                  <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                     ({node.score.toFixed(1)})
                                   </span>
                                   {node.conflict_reason && (
-                                    <span className="text-[11px]" style={{ color: 'var(--color-semantic-error)' }}>
+                                    <span className="text-[12px]" style={{ color: 'var(--color-semantic-error)' }}>
                                       · {node.conflict_reason}
                                     </span>
                                   )}
@@ -2374,7 +2369,7 @@ export default function App() {
                                   )}
                                   {isRejected && (
                                     <span
-                                      className="border px-1.5 py-0.5 font-mono text-[11px]"
+                                      className="border px-1.5 py-0.5 font-mono text-[12px]"
                                       style={{
                                         background: 'var(--color-canvas-soft)',
                                         borderColor: 'var(--color-hairline)',
@@ -2387,7 +2382,7 @@ export default function App() {
                                   )}
                                   {!isRejected && src.match_score > 0 && (
                                     <span
-                                      className="border px-1.5 py-0.5 font-mono text-[11px]"
+                                      className="border px-1.5 py-0.5 font-mono text-[12px]"
                                       style={{
                                         background: 'var(--color-canvas-soft)',
                                         borderColor: 'var(--color-hairline)',
@@ -2400,7 +2395,7 @@ export default function App() {
                                   )}
                                   {!isRejected && src.deep_inspected && (
                                     <span
-                                      className="border px-1.5 py-0.5 font-mono text-[11px]"
+                                      className="border px-1.5 py-0.5 font-mono text-[12px]"
                                       style={{
                                         background: 'var(--color-canvas-soft)',
                                         borderColor: 'var(--color-hairline)',
@@ -2614,7 +2609,7 @@ export default function App() {
                       <span>{lang === 'vi' ? 'Ghim vào Hồ sơ' : 'Pin to Dossier'}</span>
                     </button>
                     {typeof totalMs === 'number' && (
-                      <span className="ml-1 font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                      <span className="ml-1 font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         {(totalMs / 1000).toFixed(1)}s
                       </span>
                     )}
@@ -2651,14 +2646,14 @@ export default function App() {
           </div>
         </div>
 
-        {/* Composer (white card, 1px hairline, Cursor Orange ONLY on primary Send CTA) */}
-        <div className="shrink-0 px-6 pb-4 pt-2" style={{ background: 'var(--color-canvas)' }}>
+        {/* Floating Gemini Prompt Pill */}
+        <div className="relative z-10 shrink-0 px-6 pt-2 pb-4">
           <div
-            className="relative mx-auto flex w-full max-w-[760px] flex-col gap-2 border px-4 py-3"
+            className="relative mx-auto flex w-full max-w-[680px] flex-col gap-2 px-5 py-3.5"
             style={{
               background: 'var(--color-surface-card)',
-              borderColor: 'var(--color-hairline)',
               borderRadius: 'var(--radius-lg)',
+              boxShadow: 'var(--shadow-prompt)',
             }}
           >
             {/* Context Attachment Previews (Antigravity-style Image Thumbnail + Chips) */}
@@ -2690,14 +2685,14 @@ export default function App() {
                       </span>
                       {imgExifSummary && (
                         <span
-                          className="max-w-[180px] truncate font-mono text-[10px]"
+                          className="max-w-[180px] truncate font-mono text-[12px]"
                           style={{ color: 'var(--color-muted)' }}
                           title={imgExifSummary}
                         >
                           {imgExifSummary}
                         </span>
                       )}
-                      <div className="flex items-center gap-2 text-[10px]">
+                      <div className="flex items-center gap-2 text-[12px]">
                         <a
                           href="https://lens.google.com/"
                           target="_blank"
@@ -2726,7 +2721,7 @@ export default function App() {
                         setImgName('')
                         setImgExifSummary('')
                       }}
-                      className="absolute top-1 right-1 grid h-4 w-4 place-items-center rounded-full text-[11px] transition-colors"
+                      className="absolute top-1 right-1 grid h-4 w-4 place-items-center rounded-full text-[12px] transition-colors"
                       style={{
                         background: 'var(--color-surface-strong)',
                         color: 'var(--color-ink)',
@@ -2957,7 +2952,7 @@ export default function App() {
                 }
               }}
               placeholder={t.composerPlaceholder}
-              className="w-full resize-none bg-transparent text-[15px] leading-[1.5] outline-none"
+              className="w-full resize-none bg-transparent text-[17px] leading-[24px] outline-none"
               style={{ color: 'var(--color-ink)' }}
             />
 
@@ -2970,16 +2965,13 @@ export default function App() {
                     setModePopupOpen(false)
                     setCtxMenuOpen((o) => !o)
                   }}
-                  className="agy-menu-item grid h-8 w-8 place-items-center border"
+                  className="agy-menu-item grid h-9 w-9 place-items-center rounded-full"
                   style={{
-                    background: 'var(--color-canvas-soft)',
-                    borderColor: 'var(--color-hairline)',
-                    borderRadius: 'var(--radius-md)',
-                    color: 'var(--color-body)',
+                    color: 'var(--color-icon)',
                   }}
                   title={t.addContextTooltip}
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-5 w-5" />
                 </button>
 
                 {ctxMenuOpen && (
@@ -3076,10 +3068,9 @@ export default function App() {
                       setModePopupOpen(false)
                       setModelPopupOpen((v) => !v)
                     }}
-                    className="agy-menu-item inline-flex h-8 items-center gap-1.5 px-2.5 text-[13px]"
+                    className="agy-menu-item inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[14px]"
                     style={{
-                      color: 'var(--color-ink)',
-                      borderRadius: 'var(--radius-md)',
+                      color: 'var(--color-muted)',
                     }}
                   >
                     <span className="font-medium">{activeModelMeta.label}</span>
@@ -3099,7 +3090,7 @@ export default function App() {
                         borderRadius: 'var(--radius-lg)',
                       }}
                     >
-                      <div className="px-2.5 py-1 text-[11px] font-medium" style={{ color: 'var(--color-muted)' }}>
+                      <div className="px-2.5 py-1 text-[12px] font-medium" style={{ color: 'var(--color-muted)' }}>
                         {lang === 'vi' ? 'Chọn Mô hình Agent' : 'Select Agent Model'}
                       </div>
                       {AGENT_MODELS.map((m) => {
@@ -3121,7 +3112,7 @@ export default function App() {
                           >
                             <span className="flex items-center gap-1.5">
                               <span className="font-medium">{m.label}</span>
-                              <span className="text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                              <span className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                 {m.tier}
                               </span>
                             </span>
@@ -3145,12 +3136,10 @@ export default function App() {
                       setModelPopupOpen(false)
                       setModePopupOpen((v) => !v)
                     }}
-                    className="agy-menu-item inline-flex h-8 items-center gap-1.5 border px-2.5 text-[12px] font-medium"
+                    className="agy-menu-item inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium"
                     style={{
-                      background: 'var(--color-canvas-soft)',
-                      borderColor: 'var(--color-hairline)',
-                      borderRadius: 'var(--radius-md)',
-                      color: 'var(--color-ink)',
+                      background: 'var(--color-surface-chip)',
+                      color: 'var(--color-ink-black)',
                     }}
                     title={t.deepReactTooltip}
                   >
@@ -3190,7 +3179,7 @@ export default function App() {
                             <Sparkles className="h-3.5 w-3.5" />
                             <span>{lang === 'vi' ? 'Tra cứu sâu' : 'Deep Search'}</span>
                           </div>
-                          <div className="mt-0.5 text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                          <div className="mt-0.5 text-[12px]" style={{ color: 'var(--color-muted)' }}>
                             {lang === 'vi'
                               ? 'Tìm 2 vòng kèm đọc chi tiết PDF và tài liệu đính kèm'
                               : '2-round search with deep PDF and document parsing'}
@@ -3216,7 +3205,7 @@ export default function App() {
                             <Zap className="h-3.5 w-3.5" />
                             <span>{lang === 'vi' ? 'Tra cứu nhanh' : 'Quick Search'}</span>
                           </div>
-                          <div className="mt-0.5 text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                          <div className="mt-0.5 text-[12px]" style={{ color: 'var(--color-muted)' }}>
                             {lang === 'vi'
                               ? 'Tìm nhanh 1 vòng'
                               : 'Single-round fast search'}
@@ -3232,11 +3221,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleStop(activeWsId)}
-                    className="grid h-9 w-9 place-items-center"
+                    className="grid h-9 w-9 place-items-center rounded-full"
                     style={{
                       background: 'var(--color-semantic-error)',
-                      color: 'var(--color-on-primary)',
-                      borderRadius: 'var(--radius-md)',
+                      color: '#ffffff',
                     }}
                     title={t.stopTooltip}
                   >
@@ -3246,7 +3234,7 @@ export default function App() {
                   <button
                     disabled={!prompt.trim() && !imgB64 && !fileText && !geoPoint}
                     onClick={() => handleSend()}
-                    className="btn-primary grid h-9 w-9 place-items-center disabled:opacity-40"
+                    className="btn-primary grid h-9 w-9 place-items-center rounded-full disabled:opacity-45"
                     title={t.sendTooltip}
                   >
                     <ArrowUp className="h-4 w-4" />
@@ -3271,7 +3259,7 @@ export default function App() {
             />
           </div>
           <div
-            className="app-chrome mx-auto mt-2 hidden max-w-[760px] text-center font-mono text-[11px] sm:block"
+            className="app-chrome mx-auto mt-2.5 hidden max-w-[680px] text-center text-[13px] sm:block"
             style={{ color: 'var(--color-muted)' }}
           >
             {t.shortcutsHint}
@@ -3364,7 +3352,7 @@ export default function App() {
               </button>
             </div>
             <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
-              <div className="px-2 py-1 text-[11px] font-medium" style={{ color: 'var(--color-muted)' }}>
+              <div className="px-2 py-1 text-[12px] font-medium" style={{ color: 'var(--color-muted)' }}>
                 {lang === 'vi' ? 'Lệnh Nhanh (Quick Actions)' : 'Quick Actions'}
               </div>
               <button
@@ -3379,7 +3367,7 @@ export default function App() {
                   <Plus className="h-3.5 w-3.5" style={{ color: 'var(--color-muted)' }} />
                   <span>{t.newSession}</span>
                 </span>
-                <span className="font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                   Ctrl+K
                 </span>
               </button>
@@ -3395,11 +3383,11 @@ export default function App() {
                   <Settings className="h-3.5 w-3.5" style={{ color: 'var(--color-muted)' }} />
                   <span>{lang === 'vi' ? 'Mở Cài đặt & Khóa API (Gemini / Serper / MCP)' : 'Open Settings & API Keys'}</span>
                 </span>
-                <span className="font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                   MCP
                 </span>
               </button>
-              <div className="pt-2 px-2 py-1 text-[11px] font-medium" style={{ color: 'var(--color-muted)' }}>
+              <div className="pt-2 px-2 py-1 text-[12px] font-medium" style={{ color: 'var(--color-muted)' }}>
                 {lang === 'vi' ? 'Phiên Điều tra (Projects)' : 'Investigation Projects'}
               </div>
               {workspaces
@@ -3426,12 +3414,12 @@ export default function App() {
                         {w.pinned ? <Pin className="h-3 w-3" /> : <Folder className="h-3.5 w-3.5" style={{ color: 'var(--color-muted)' }} />}
                         <span>{w.name}</span>
                       </span>
-                      <span className="font-mono text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                      <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         {formatRelativeAge(w.last_active_at || w.created_at)}
                       </span>
                     </div>
                     {w.search_summary && (
-                      <div className="truncate text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                      <div className="truncate text-[12px]" style={{ color: 'var(--color-muted)' }}>
                         {w.search_summary}
                       </div>
                     )}
@@ -3533,7 +3521,7 @@ export default function App() {
                             </span>
                             <div className="flex shrink-0 items-center gap-1.5">
                               <span
-                                className="border px-1.5 py-0.5 font-mono text-[10px]"
+                                className="border px-1.5 py-0.5 font-mono text-[12px]"
                                 style={{
                                   background: 'var(--color-surface-card)',
                                   borderColor: 'var(--color-hairline)',
@@ -3543,7 +3531,7 @@ export default function App() {
                               >
                                 {lang === 'vi' ? typeLabelVi[n.type] || n.type : n.type}
                               </span>
-                              <span className="font-mono text-[10px]" style={{ color: 'var(--color-muted)' }}>
+                              <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                 {Math.round((n.confidence || 0) * 100)}%
                               </span>
                               <button
@@ -3568,7 +3556,7 @@ export default function App() {
                                 return (
                                   <div
                                     key={ci}
-                                    className="group flex flex-wrap items-center justify-between gap-1 text-[11px]"
+                                    className="group flex flex-wrap items-center justify-between gap-1 text-[12px]"
                                     style={{
                                       color:
                                         c.polarity === 'NEGATIVE'
@@ -3586,13 +3574,13 @@ export default function App() {
                                           href={extUrl}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          className="font-mono text-[10px] hover:underline"
+                                          className="font-mono text-[12px] hover:underline"
                                           style={{ color: 'var(--color-muted)' }}
                                         >
                                           [Nguồn ↗]
                                         </a>
                                       ) : (
-                                        <span className="font-mono text-[10px]" style={{ color: 'var(--color-muted)' }}>
+                                        <span className="font-mono text-[12px]" style={{ color: 'var(--color-muted)' }}>
                                           {c.source_url === 'manual://user_verified'
                                             ? lang === 'vi'
                                               ? '[Đã ghim Hồ sơ]'
@@ -3704,7 +3692,7 @@ export default function App() {
                             </span>
                             <div className="flex shrink-0 items-center gap-1.5">
                               <span
-                                className="border px-1.5 py-0.5 font-mono text-[10px]"
+                                className="border px-1.5 py-0.5 font-mono text-[12px]"
                                 style={{
                                   background: 'var(--color-surface-card)',
                                   borderColor: 'var(--color-hairline)',
@@ -3732,15 +3720,15 @@ export default function App() {
                               </button>
                             </div>
                           </div>
-                          <div className="text-[11px] font-medium" style={{ color: 'var(--color-body)' }}>
+                          <div className="text-[12px] font-medium" style={{ color: 'var(--color-body)' }}>
                             {lang === 'vi' ? relLabelVi[e.relation] || e.relation : e.relation}
                           </div>
                           {e.evidence_quote && (
-                            <div className="text-[11px]" style={{ color: 'var(--color-muted)' }}>
+                            <div className="text-[12px]" style={{ color: 'var(--color-muted)' }}>
                               “{e.evidence_quote}”
                             </div>
                           )}
-                          <div className="pt-0.5 text-[10px]" style={{ color: 'var(--color-muted)' }}>
+                          <div className="pt-0.5 text-[12px]" style={{ color: 'var(--color-muted)' }}>
                             {extUrl ? (
                               <a
                                 href={extUrl}
